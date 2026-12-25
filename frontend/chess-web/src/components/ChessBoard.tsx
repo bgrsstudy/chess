@@ -123,17 +123,49 @@ function chooseAutoMove(game: Chess, depth = 3) {
 }
 
 interface ChessBoardProps {
+  roomId?: string;
   onFenChange?: (fen: string) => void;
   showAutoControls?: boolean;
   suggestedMove?: string | null;
 }
 
+function loadSavedFen(roomId: string): string | null {
+  try {
+    if (typeof localStorage === 'undefined' || typeof localStorage.getItem !== 'function') return null;
+    return localStorage.getItem(`chess_room_fen_${roomId}`);
+  } catch {
+    return null;
+  }
+}
+
+function saveFen(roomId: string, fen: string): void {
+  try {
+    if (typeof localStorage === 'undefined' || typeof localStorage.setItem !== 'function') return;
+    localStorage.setItem(`chess_room_fen_${roomId}`, fen);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function ChessBoard({
+  roomId = 'demo-room',
   onFenChange,
   showAutoControls = false,
   suggestedMove = null,
 }: ChessBoardProps) {
-  const gameRef = useRef(new Chess());
+  const gameRef = useRef(
+    (() => {
+      const saved = loadSavedFen(roomId);
+      if (saved) {
+        try {
+          return new Chess(saved);
+        } catch {
+          // ignore invalid saved FEN
+        }
+      }
+      return new Chess();
+    })(),
+  );
   const [fen, setFen] = useState(() => gameRef.current.fen());
   const [selected, setSelected] = useState<Square | null>(null);
   const [autoWhite, setAutoWhite] = useState(false);
@@ -156,6 +188,7 @@ export function ChessBoard({
     if (!move) return false;
     gameRef.current = next;
     const nextFen = next.fen();
+    saveFen(roomId, nextFen);
     setFen(nextFen);
     setSelected(null);
     setLastError(null);
@@ -216,6 +249,7 @@ export function ChessBoard({
   function handleReset() {
     gameRef.current = new Chess();
     const freshFen = gameRef.current.fen();
+    saveFen(roomId, freshFen);
     setFen(freshFen);
     setSelected(null);
     setLastError(null);
