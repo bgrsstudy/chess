@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react';
-import { api, type NemotronExplanation, type StockfishAnalysis } from '../lib/api';
+import { api, type StockfishAnalysis } from '../lib/api';
+
+interface ChatMessage {
+  role: 'user' | 'ai';
+  text: string;
+}
 
 interface DeveloperAiPanelProps {
   roomId: string;
@@ -9,8 +14,8 @@ interface DeveloperAiPanelProps {
 
 export function DeveloperAiPanel({ roomId, fen, onBestMoveSuggested }: DeveloperAiPanelProps) {
   const [analysis, setAnalysis] = useState<StockfishAnalysis | null>(null);
-  const [explanation, setExplanation] = useState<NemotronExplanation | null>(null);
   const [question, setQuestion] = useState('');
+  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [autoAnalyze, setAutoAnalyze] = useState(true);
@@ -54,12 +59,16 @@ export function DeveloperAiPanel({ roomId, fen, onBestMoveSuggested }: Developer
     }
   }
 
-  async function handleExplain() {
+  async function handleExplain(e?: React.FormEvent) {
+    e?.preventDefault();
+    const prompt = question.trim() || 'Explain this chess position and best plan.';
     setError(null);
     setLoading(true);
+    setChatHistory((prev) => [...prev, { role: 'user', text: prompt }]);
+    setQuestion('');
     try {
-      const result = await api.explain(roomId, 0, fen, question);
-      setExplanation(result);
+      const result = await api.explain(roomId, 0, fen, prompt);
+      setChatHistory((prev) => [...prev, { role: 'ai', text: result.explanation }]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Explanation failed');
     } finally {
@@ -104,13 +113,22 @@ export function DeveloperAiPanel({ roomId, fen, onBestMoveSuggested }: Developer
         </label>
       </div>
 
-      <input
-        type="text"
-        value={question}
-        onChange={(e) => setQuestion(e.target.value)}
-        placeholder="Ask Nemotron about this position..."
-        className="mt-4 w-full rounded border border-[#2A2A2A] bg-[#121212] px-3 py-2 text-sm text-[#F5F5F0] placeholder-[#6A6A60] focus:border-[#D4AF37] focus:outline-none"
-      />
+      <form onSubmit={handleExplain} className="mt-4 flex gap-2">
+        <input
+          type="text"
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          placeholder="Chat with your AI coach about this position..."
+          className="flex-1 rounded border border-[#2A2A2A] bg-[#121212] px-3 py-2 text-sm text-[#F5F5F0] placeholder-[#6A6A60] focus:border-[#D4AF37] focus:outline-none"
+        />
+        <button
+          type="submit"
+          disabled={loading}
+          className="rounded bg-[#D4AF37] px-4 py-2 text-sm font-medium text-[#121212] hover:bg-[#E0BE52] disabled:opacity-50"
+        >
+          Send
+        </button>
+      </form>
 
       {error && <p className="mt-3 text-sm text-red-400">{error}</p>}
 
@@ -123,10 +141,24 @@ export function DeveloperAiPanel({ roomId, fen, onBestMoveSuggested }: Developer
         </div>
       )}
 
-      {explanation && (
-        <div className="mt-4 rounded border border-[#2A2A2A] bg-[#121212] p-4 text-sm">
-          <p className="mb-1 text-xs uppercase tracking-wider text-[#D4AF37]">Nemotron Explanation</p>
-          <p className="text-[#D8D8D0]">{explanation.explanation}</p>
+      {chatHistory.length > 0 && (
+        <div className="mt-4 max-h-64 space-y-2 overflow-y-auto rounded border border-[#2A2A2A] bg-[#121212] p-4 text-sm">
+          <p className="text-xs uppercase tracking-wider text-[#D4AF37]">Owner AI Chat</p>
+          {chatHistory.map((msg, i) => (
+            <div
+              key={i}
+              className={`rounded p-2 ${
+                msg.role === 'user'
+                  ? 'ml-6 bg-[#2A2A2A] text-[#F5F5F0]'
+                  : 'mr-6 border border-[#D4AF37]/30 bg-[#181818] text-[#D8D8D0]'
+              }`}
+            >
+              <span className="mb-0.5 block text-[10px] uppercase tracking-wider text-[#A8A8A0]">
+                {msg.role === 'user' ? 'You (Owner)' : 'AI Coach'}
+              </span>
+              <p className="whitespace-pre-wrap">{msg.text}</p>
+            </div>
+          ))}
         </div>
       )}
     </aside>
