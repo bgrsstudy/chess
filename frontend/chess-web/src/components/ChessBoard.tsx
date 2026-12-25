@@ -173,6 +173,7 @@ export function ChessBoard({
   const [autoWhite, setAutoWhite] = useState(false);
   const [autoBlack, setAutoBlack] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
+  const [is3D, setIs3D] = useState(true);
 
   useEffect(() => {
     if (!externalFen || externalFen === gameRef.current.fen()) return;
@@ -283,13 +284,22 @@ export function ChessBoard({
     <div className="rounded-lg border border-[#2A2A2A] bg-[#181818] p-6">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold text-[#D4AF37]">Chess Board — {statusText}</h2>
-        <button
-          type="button"
-          onClick={handleReset}
-          className="rounded border border-[#3A3A3A] px-3 py-1 text-xs text-[#C8C8C0] hover:border-[#D4AF37]/60 hover:text-[#D4AF37]"
-        >
-          Reset
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setIs3D((v) => !v)}
+            className="rounded border border-[#D4AF37]/50 px-3 py-1 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10"
+          >
+            {is3D ? '2D View' : '3D View'}
+          </button>
+          <button
+            type="button"
+            onClick={handleReset}
+            className="rounded border border-[#3A3A3A] px-3 py-1 text-xs text-[#C8C8C0] hover:border-[#D4AF37]/60 hover:text-[#D4AF37]"
+          >
+            Reset
+          </button>
+        </div>
       </div>
 
       {showAutoControls && (
@@ -315,55 +325,76 @@ export function ChessBoard({
         </div>
       )}
 
-      <div className="grid aspect-square max-w-md grid-cols-8 overflow-hidden rounded border border-[#3A3A3A]">
-        {RANKS.map((rank, r) =>
-          FILES.map((file, c) => {
-            const square = `${file}${rank}` as Square;
-            const cell = board[r][c];
-            const isLight = (r + c) % 2 === 0;
-            const isSelected = selected === square;
-            const isLegal = legalTargets.has(square);
-            const isCapture = isLegal && Boolean(cell);
-            const suggestedFrom = suggestedMove && suggestedMove.length >= 4 ? suggestedMove.slice(0, 2) : null;
-            const suggestedTo = suggestedMove && suggestedMove.length >= 4 ? suggestedMove.slice(2, 4) : null;
-            const isSuggested = showAutoControls && (square === suggestedFrom || square === suggestedTo);
+      <div className="flex justify-center py-2" style={{ perspective: '900px' }}>
+        <div
+          className="w-full max-w-[440px] rounded-xl border-4 border-[#5C3A21] bg-gradient-to-br from-[#6B4423] via-[#4A2E19] to-[#2F1C0E] p-3 shadow-[0_24px_48px_rgba(0,0,0,0.65),inset_0_2px_4px_rgba(255,215,150,0.2)] transition-transform duration-300"
+          style={
+            is3D
+              ? { transform: 'rotateX(16deg)', transformStyle: 'preserve-3d' }
+              : { transform: 'none' }
+          }
+        >
+          <div className="grid aspect-square grid-cols-8 overflow-hidden rounded border-2 border-[#3A2212] shadow-inner">
+            {RANKS.map((rank, r) =>
+              FILES.map((file, c) => {
+                const square = `${file}${rank}` as Square;
+                const cell = board[r][c];
+                const isLight = (r + c) % 2 === 0;
+                const isSelected = selected === square;
+                const isLegal = legalTargets.has(square);
+                const isCapture = isLegal && Boolean(cell);
+                const suggestedFrom = suggestedMove && suggestedMove.length >= 4 ? suggestedMove.slice(0, 2) : null;
+                const suggestedTo = suggestedMove && suggestedMove.length >= 4 ? suggestedMove.slice(2, 4) : null;
+                const isSuggested = showAutoControls && (square === suggestedFrom || square === suggestedTo);
 
-            return (
-              <button
-                key={square}
-                type="button"
-                onClick={() => handleSquareClick(square)}
-                aria-label={square}
-                className={`relative flex aspect-square items-center justify-center text-2xl transition-colors sm:text-3xl ${
-                  isSelected
-                    ? 'bg-[#D4AF37]/60'
-                    : isSuggested
-                      ? 'bg-emerald-700/55 ring-2 ring-inset ring-emerald-400'
-                      : isCapture
-                        ? 'bg-red-900/60 hover:bg-red-800/70'
-                        : isLight
-                          ? 'bg-[#353530] hover:bg-[#42423B]'
-                          : 'bg-[#1D1D1A] hover:bg-[#272723]'
-                }`}
-              >
-                {cell ? (
-                  <span
-                    className={
-                      cell.color === 'w'
-                        ? 'text-[#F5F5F0] drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]'
-                        : 'text-[#0E0E0E] drop-shadow-[0_0_2px_rgba(212,175,55,0.7)]'
-                    }
+                return (
+                  <button
+                    key={square}
+                    type="button"
+                    onClick={() => handleSquareClick(square)}
+                    aria-label={square}
+                    className={`relative flex aspect-square items-center justify-center text-3xl transition-colors sm:text-4xl ${
+                      isSelected
+                        ? 'bg-[#D4AF37]/80 ring-2 ring-inset ring-[#FFF3B0]'
+                        : isSuggested
+                          ? 'bg-emerald-600/75 ring-2 ring-inset ring-emerald-300'
+                          : isCapture
+                            ? 'bg-red-700/75 hover:bg-red-600/80'
+                            : isLight
+                              ? 'bg-gradient-to-br from-[#E7D0A9] to-[#D4B483] hover:from-[#EFE0C2] hover:to-[#DCC193]'
+                              : 'bg-gradient-to-br from-[#8C5E3C] to-[#6E4427] hover:from-[#9D6B46] hover:to-[#7D4F2E]'
+                    }`}
                   >
-                    {PIECE_UNICODE[`${cell.color}${cell.type}`]}
-                  </span>
-                ) : null}
-                {isLegal && !cell && (
-                  <span className="absolute h-2.5 w-2.5 rounded-full bg-[#D4AF37]/75" />
-                )}
-              </button>
-            );
-          }),
-        )}
+                    {c === 0 && (
+                      <span className={`pointer-events-none absolute left-0.5 top-0.5 text-[9px] font-bold leading-none ${isLight ? 'text-[#6E4427]' : 'text-[#E7D0A9]'}`}>
+                        {rank}
+                      </span>
+                    )}
+                    {r === 7 && (
+                      <span className={`pointer-events-none absolute bottom-0.5 right-0.5 text-[9px] font-bold leading-none ${isLight ? 'text-[#6E4427]' : 'text-[#E7D0A9]'}`}>
+                        {file}
+                      </span>
+                    )}
+                    {cell ? (
+                      <span
+                        className={
+                          cell.color === 'w'
+                            ? 'select-none text-[#FFF9EC] drop-shadow-[0_2px_2px_rgba(0,0,0,0.85)]'
+                            : 'select-none text-[#1A1410] drop-shadow-[0_1px_2px_rgba(255,220,160,0.45)]'
+                        }
+                      >
+                        {PIECE_UNICODE[`${cell.color}${cell.type}`]}
+                      </span>
+                    ) : null}
+                    {isLegal && !cell && (
+                      <span className="absolute h-3 w-3 rounded-full bg-[#1A1410]/45 ring-1 ring-[#FFF3B0]/70" />
+                    )}
+                  </button>
+                );
+              }),
+            )}
+          </div>
+        </div>
       </div>
 
       {lastError && <p className="mt-3 text-xs text-red-400">{lastError}</p>}
