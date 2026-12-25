@@ -227,6 +227,7 @@ function DashboardPage() {
   const [playerColor, setPlayerColor] = useState<'w' | 'b'>('w');
   const [isCreator, setIsCreator] = useState(false);
   const [suggestedMove, setSuggestedMove] = useState<string | null>(null);
+  const [suggestedEval, setSuggestedEval] = useState<string | null>(null);
   const [roomStatus, setRoomStatus] = useState<'connecting' | 'connected' | 'offline'>('connecting');
   const connectionRef = useRef<signalR.HubConnection | null>(null);
 
@@ -369,12 +370,16 @@ function DashboardPage() {
           }}
           showAutoControls={isOwner}
           suggestedMove={isOwner ? suggestedMove : null}
+          suggestedEval={isOwner ? suggestedEval : null}
         />
         {isOwner && (
           <DeveloperAiPanel
             roomId={roomId}
             fen={fen}
-            onBestMoveSuggested={setSuggestedMove}
+            onBestMoveSuggested={(move, ev) => {
+              setSuggestedMove(move);
+              setSuggestedEval(ev ?? null);
+            }}
           />
         )}
       </div>

@@ -10,7 +10,7 @@ interface ChatMessage {
 interface DeveloperAiPanelProps {
   roomId: string;
   fen: string;
-  onBestMoveSuggested?: (bestMove: string | null) => void;
+  onBestMoveSuggested?: (bestMove: string | null, evaluation?: string | null) => void;
 }
 
 export function DeveloperAiPanel({ roomId, fen, onBestMoveSuggested }: DeveloperAiPanelProps) {
@@ -31,7 +31,7 @@ export function DeveloperAiPanel({ roomId, fen, onBestMoveSuggested }: Developer
       .then((result) => {
         if (cancelled) return;
         setAnalysis(result);
-        onBestMoveSuggested?.(result.bestMove ?? null);
+        onBestMoveSuggested?.(result.bestMove ?? null, result.evaluation ?? null);
       })
       .catch((err) => {
         if (cancelled) return;
@@ -52,7 +52,7 @@ export function DeveloperAiPanel({ roomId, fen, onBestMoveSuggested }: Developer
     try {
       const result = await api.analyze(roomId, 0, fen);
       setAnalysis(result);
-      onBestMoveSuggested?.(result.bestMove ?? null);
+      onBestMoveSuggested?.(result.bestMove ?? null, result.evaluation ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Analysis failed');
     } finally {

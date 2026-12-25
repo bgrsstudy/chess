@@ -128,6 +128,7 @@ interface ChessBoardProps {
   onFenChange?: (fen: string) => void;
   showAutoControls?: boolean;
   suggestedMove?: string | null;
+  suggestedEval?: string | null;
   flipped?: boolean;
   whiteName?: string;
   blackName?: string;
@@ -157,6 +158,7 @@ export function ChessBoard({
   onFenChange,
   showAutoControls = false,
   suggestedMove = null,
+  suggestedEval = null,
   flipped = false,
   whiteName = 'White',
   blackName = 'Black',
@@ -362,6 +364,28 @@ export function ChessBoard({
 
   const history = game.history();
 
+  const renderRanks = flipped ? [...RANKS].reverse() : [...RANKS];
+  const renderFiles = flipped ? [...FILES].reverse() : [...FILES];
+
+  const arrowCoords = useMemo(() => {
+    if (!showAutoControls || !suggestedMove || suggestedMove.length < 4) return null;
+    const fFile = suggestedMove[0] as (typeof FILES)[number];
+    const fRank = suggestedMove[1] as (typeof RANKS)[number];
+    const tFile = suggestedMove[2] as (typeof FILES)[number];
+    const tRank = suggestedMove[3] as (typeof RANKS)[number];
+    const fx = renderFiles.indexOf(fFile);
+    const fy = renderRanks.indexOf(fRank);
+    const tx = renderFiles.indexOf(tFile);
+    const ty = renderRanks.indexOf(tRank);
+    if (fx < 0 || fy < 0 || tx < 0 || ty < 0) return null;
+    return {
+      x1: (fx + 0.5) * 12.5,
+      y1: (fy + 0.5) * 12.5,
+      x2: (tx + 0.5) * 12.5,
+      y2: (ty + 0.5) * 12.5,
+    };
+  }, [showAutoControls, suggestedMove, renderFiles, renderRanks]);
+
   return (
     <div
       ref={containerRef}
@@ -476,9 +500,65 @@ export function ChessBoard({
               : { transform: 'none' }
           }
         >
-          <div className="grid aspect-square grid-cols-8 overflow-hidden rounded-lg border border-[#2C2C30]">
-            {(flipped ? [...RANKS].reverse() : RANKS).map((rank) =>
-              (flipped ? [...FILES].reverse() : FILES).map((file) => {
+          <div className="relative grid aspect-square grid-cols-8 overflow-hidden rounded-lg border border-[#2C2C30]">
+            {arrowCoords && (
+              <svg
+                viewBox="0 0 100 100"
+                className="pointer-events-none absolute inset-0 z-20 h-full w-full"
+              >
+                <defs>
+                  <marker
+                    id="best-move-arrow"
+                    markerWidth="4"
+                    markerHeight="4"
+                    refX="2.8"
+                    refY="2"
+                    orient="auto"
+                  >
+                    <polygon points="0 0, 4 2, 0 4" fill="#38BDF8" />
+                  </marker>
+                </defs>
+                <line
+                  x1={arrowCoords.x1}
+                  y1={arrowCoords.y1}
+                  x2={arrowCoords.x2}
+                  y2={arrowCoords.y2}
+                  stroke="#38BDF8"
+                  strokeWidth="1.6"
+                  strokeLinecap="round"
+                  opacity="0.92"
+                  markerEnd="url(#best-move-arrow)"
+                />
+                {suggestedEval && (
+                  <g
+                    transform={`translate(${(arrowCoords.x1 + arrowCoords.x2) / 2}, ${(arrowCoords.y1 + arrowCoords.y2) / 2})`}
+                  >
+                    <rect
+                      x="-6.5"
+                      y="-2.6"
+                      width="13"
+                      height="5.2"
+                      rx="1.5"
+                      fill="#0F172A"
+                      stroke="#38BDF8"
+                      strokeWidth="0.4"
+                    />
+                    <text
+                      x="0"
+                      y="0.9"
+                      textAnchor="middle"
+                      fontSize="2.7"
+                      fontWeight="bold"
+                      fill="#E0F2FE"
+                    >
+                      {suggestedEval}
+                    </text>
+                  </g>
+                )}
+              </svg>
+            )}
+            {renderRanks.map((rank) =>
+              renderFiles.map((file) => {
                 const square = `${file}${rank}` as Square;
                 const rIdx = RANKS.indexOf(rank);
                 const cIdx = FILES.indexOf(file);
@@ -509,8 +589,8 @@ export function ChessBoard({
                             : isLastMove
                               ? 'bg-amber-400/50 ring-2 ring-inset ring-amber-300'
                               : isLight
-                                ? 'bg-[#EAECEE] hover:bg-[#F3F4F6]'
-                                : 'bg-[#6E7A8C] hover:bg-[#7B889B]'
+                                ? 'bg-[#D5D7DA] hover:bg-[#E1E3E6]'
+                                : 'bg-[#5A5D62] hover:bg-[#676A70]'
                     }`}
                   >
                     {file === (flipped ? 'h' : 'a') && (
