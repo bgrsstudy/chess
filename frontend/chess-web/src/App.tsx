@@ -282,6 +282,7 @@ function DashboardPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <ChessBoard
+          key={roomId}
           onFenChange={(nextFen) => {
             setFen(nextFen);
             setSuggestedMove(null);
