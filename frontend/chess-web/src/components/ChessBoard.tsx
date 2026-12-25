@@ -417,20 +417,20 @@ export function ChessBoard({
 
       <div className="mb-2 flex h-7 items-center justify-center">
         {game.isCheck() && !game.isCheckmate() ? (
-          <div className="rounded border border-amber-400/70 bg-amber-900/50 px-3 py-0.5 text-center text-xs font-bold uppercase tracking-wider text-amber-200">
+          <div className="animate-pulse rounded border border-amber-400/70 bg-amber-900/50 px-3 py-0.5 text-center text-xs font-bold uppercase tracking-wider text-amber-200 shadow-[0_0_12px_rgba(251,191,36,0.45)]">
             CHECK! {turn === 'w' ? whiteName : blackName}
           </div>
         ) : capturePopup ? (
-          <div className="rounded border border-red-400/60 bg-red-900/40 px-3 py-0.5 text-center text-xs font-semibold text-red-200">
+          <div className="animate-bounce rounded border border-red-400/60 bg-red-900/40 px-3 py-0.5 text-center text-xs font-semibold text-red-200 shadow-[0_0_10px_rgba(248,113,113,0.4)]">
             {capturePopup}
           </div>
         ) : null}
       </div>
 
       {game.isCheckmate() && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-sm rounded-xl border-2 border-[#D4AF37] bg-[#181818] p-8 text-center shadow-[0_24px_64px_rgba(0,0,0,0.85)]">
-            <p className="text-4xl" aria-hidden="true">♔</p>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm transition-opacity duration-300">
+          <div className="w-full max-w-sm scale-100 rounded-xl border-2 border-[#D4AF37] bg-[#181818] p-8 text-center shadow-[0_24px_64px_rgba(0,0,0,0.85)] transition-transform duration-300">
+            <p className="animate-bounce text-5xl" aria-hidden="true">♔</p>
             <p className="mt-2 text-xs font-semibold uppercase tracking-[0.25em] text-[#D4AF37]">
               Checkmate
             </p>
@@ -440,7 +440,7 @@ export function ChessBoard({
             <button
               type="button"
               onClick={handleReset}
-              className="mt-6 rounded bg-[#D4AF37] px-6 py-2 text-sm font-semibold text-[#121212] hover:bg-[#E0BE52]"
+              className="mt-6 rounded bg-[#D4AF37] px-6 py-2 text-sm font-semibold text-[#121212] transition-transform duration-150 hover:scale-105 hover:bg-[#E0BE52] active:scale-95"
             >
               Play Again
             </button>
@@ -492,7 +492,7 @@ export function ChessBoard({
                       isSelected
                         ? 'bg-[#D4AF37]/50 ring-2 ring-inset ring-[#D4AF37]'
                         : isSuggested
-                          ? 'bg-emerald-500/45 ring-2 ring-inset ring-emerald-300'
+                          ? 'animate-pulse bg-emerald-500/45 ring-2 ring-inset ring-emerald-300'
                           : isCapture
                             ? 'bg-red-500/40 ring-2 ring-inset ring-red-400'
                             : isLastMove
