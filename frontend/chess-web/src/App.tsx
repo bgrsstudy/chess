@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, Route, Routes, useNavigate } from 'react-router-dom';
+import { ChessBoard } from './components/ChessBoard';
 import { DeveloperAiPanel } from './components/DeveloperAiPanel';
 import { useAuth } from './lib/auth';
 
@@ -201,6 +202,7 @@ function RegisterPage() {
 
 function DashboardPage() {
   const { user } = useAuth();
+  const [fen, setFen] = useState('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
   return (
     <section className="space-y-6">
       <div className="rounded-lg border border-[#2A2A2A] bg-[#181818] p-8">
@@ -217,12 +219,12 @@ function DashboardPage() {
         )}
       </div>
 
-      {user?.role === 'Owner' && (
-        <DeveloperAiPanel
-          roomId="demo-room"
-          fen="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
-        />
-      )}
+      <div className="grid gap-6 lg:grid-cols-2">
+        <ChessBoard onFenChange={setFen} />
+        {user?.role === 'Owner' && (
+          <DeveloperAiPanel roomId="demo-room" fen={fen} />
+        )}
+      </div>
     </section>
   );
 }
