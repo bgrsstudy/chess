@@ -221,7 +221,7 @@ function DashboardPage() {
   const isOwner = isOwnerRole(user?.role);
   const [fen, setFen] = useState('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
   const [externalFen, setExternalFen] = useState<string | null>(null);
-  const [roomId, setRoomId] = useState(() => `LOCAL-${Math.random().toString(36).slice(2, 8).toUpperCase()}`);
+  const [roomId, setRoomId] = useState('demo-room');
   const [joinCode, setJoinCode] = useState('');
   const [suggestedMove, setSuggestedMove] = useState<string | null>(null);
   const [roomStatus, setRoomStatus] = useState<'connecting' | 'connected' | 'offline'>('connecting');
