@@ -236,6 +236,16 @@ export function ChessBoard({
     return new Set(game.moves({ square: selected, verbose: true }).map((m) => m.to));
   }, [game, selected]);
 
+  const castlingTargets = useMemo(() => {
+    if (!selected) return new Map<Square, string>();
+    const map = new Map<Square, string>();
+    for (const m of game.moves({ square: selected, verbose: true })) {
+      if (m.flags.includes('k')) map.set(m.to, 'O-O');
+      else if (m.flags.includes('q')) map.set(m.to, 'O-O-O');
+    }
+    return map;
+  }, [game, selected]);
+
   const turn = game.turn();
   const isOver = game.isGameOver();
 
@@ -476,6 +486,7 @@ export function ChessBoard({
                 const isLight = (rIdx + cIdx) % 2 === 0;
                 const isSelected = selected === square;
                 const isLegal = legalTargets.has(square);
+                const castleLabel = castlingTargets.get(square);
                 const isCapture = isLegal && Boolean(cell);
                 const suggestedFrom = suggestedMove && suggestedMove.length >= 4 ? suggestedMove.slice(0, 2) : null;
                 const suggestedTo = suggestedMove && suggestedMove.length >= 4 ? suggestedMove.slice(2, 4) : null;
@@ -524,7 +535,13 @@ export function ChessBoard({
                       </span>
                     ) : null}
                     {isLegal && !cell && (
-                      <span className="absolute h-2.5 w-2.5 rounded-full bg-[#D4AF37]/80 shadow-[0_0_6px_rgba(212,175,55,0.6)]" />
+                      castleLabel ? (
+                        <span className="absolute rounded bg-sky-500/90 px-1 py-0.5 text-[9px] font-bold leading-none text-white shadow">
+                          {castleLabel}
+                        </span>
+                      ) : (
+                        <span className="absolute h-2.5 w-2.5 rounded-full bg-[#D4AF37]/80 shadow-[0_0_6px_rgba(212,175,55,0.6)]" />
+                      )
                     )}
                   </button>
                 );
