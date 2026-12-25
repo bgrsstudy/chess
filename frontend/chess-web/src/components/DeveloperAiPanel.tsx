@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api, type NemotronExplanation, type StockfishAnalysis } from '../lib/api';
 
 interface DeveloperAiPanelProps {
@@ -13,6 +13,32 @@ export function DeveloperAiPanel({ roomId, fen, onBestMoveSuggested }: Developer
   const [question, setQuestion] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [autoAnalyze, setAutoAnalyze] = useState(true);
+
+  useEffect(() => {
+    if (!autoAnalyze) return;
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    api
+      .analyze(roomId, 0, fen)
+      .then((result) => {
+        if (cancelled) return;
+        setAnalysis(result);
+        onBestMoveSuggested?.(result.bestMove ?? null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(err instanceof Error ? err.message : 'Analysis failed');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fen, roomId, autoAnalyze]);
 
   async function handleAnalyze() {
     setError(null);
@@ -67,6 +93,15 @@ export function DeveloperAiPanel({ roomId, fen, onBestMoveSuggested }: Developer
         >
           Ask Nemotron
         </button>
+        <label className="flex cursor-pointer items-center gap-2 text-xs text-[#C8C8C0]">
+          <input
+            type="checkbox"
+            checked={autoAnalyze}
+            onChange={(e) => setAutoAnalyze(e.target.checked)}
+            className="accent-[#D4AF37]"
+          />
+          Auto-analyze after every move
+        </label>
       </div>
 
       <input
