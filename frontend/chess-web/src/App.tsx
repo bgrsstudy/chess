@@ -358,6 +358,8 @@ function DashboardPage() {
           roomId={roomId}
           externalFen={externalFen}
           flipped={playerColor === 'b'}
+          whiteName={playerColor === 'w' ? (user?.displayName ?? 'White') : 'White'}
+          blackName={playerColor === 'b' ? (user?.displayName ?? 'Black') : 'Black'}
           onFenChange={(nextFen) => {
             setFen(nextFen);
             setSuggestedMove(null);

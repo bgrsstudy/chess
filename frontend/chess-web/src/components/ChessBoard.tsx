@@ -129,6 +129,8 @@ interface ChessBoardProps {
   showAutoControls?: boolean;
   suggestedMove?: string | null;
   flipped?: boolean;
+  whiteName?: string;
+  blackName?: string;
 }
 
 function loadSavedFen(roomId: string): string | null {
@@ -156,6 +158,8 @@ export function ChessBoard({
   showAutoControls = false,
   suggestedMove = null,
   flipped = false,
+  whiteName = 'White',
+  blackName = 'Black',
 }: ChessBoardProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -337,11 +341,14 @@ export function ChessBoard({
     onFenChange?.(freshFen);
   }
 
-  let statusText = turn === 'w' ? 'White — Your turn' : 'Black — Opponent, it is your turn!';
-  if (game.isCheckmate()) statusText = `Checkmate — ${turn === 'w' ? 'Black' : 'White'} wins!`;
+  const winnerSide = game.isCheckmate() ? (turn === 'w' ? 'b' : 'w') : null;
+  const winnerLabel = winnerSide === 'w' ? whiteName : winnerSide === 'b' ? blackName : null;
+
+  let statusText = turn === 'w' ? `${whiteName} (White) — Your turn` : `${blackName} (Black) — Opponent, it is your turn!`;
+  if (game.isCheckmate()) statusText = `Checkmate — ${winnerLabel} wins!`;
   else if (game.isStalemate()) statusText = 'Stalemate — Draw';
   else if (game.isDraw()) statusText = 'Draw';
-  else if (game.isCheck()) statusText = `${turn === 'w' ? 'White' : 'Black'} is in CHECK`;
+  else if (game.isCheck()) statusText = `${turn === 'w' ? whiteName : blackName} is in CHECK`;
 
   const history = game.history();
 
@@ -409,12 +416,37 @@ export function ChessBoard({
       )}
 
       <div className="mb-2 flex h-7 items-center justify-center">
-        {capturePopup && (
+        {game.isCheck() && !game.isCheckmate() ? (
+          <div className="rounded border border-amber-400/70 bg-amber-900/50 px-3 py-0.5 text-center text-xs font-bold uppercase tracking-wider text-amber-200">
+            CHECK! {turn === 'w' ? whiteName : blackName}
+          </div>
+        ) : capturePopup ? (
           <div className="rounded border border-red-400/60 bg-red-900/40 px-3 py-0.5 text-center text-xs font-semibold text-red-200">
             {capturePopup}
           </div>
-        )}
+        ) : null}
       </div>
+
+      {game.isCheckmate() && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-xl border-2 border-[#D4AF37] bg-[#181818] p-8 text-center shadow-[0_24px_64px_rgba(0,0,0,0.85)]">
+            <p className="text-4xl" aria-hidden="true">♔</p>
+            <p className="mt-2 text-xs font-semibold uppercase tracking-[0.25em] text-[#D4AF37]">
+              Checkmate
+            </p>
+            <h3 className="mt-2 text-2xl font-bold text-[#F5F5F0]">
+              {winnerLabel} Wins!
+            </h3>
+            <button
+              type="button"
+              onClick={handleReset}
+              className="mt-6 rounded bg-[#D4AF37] px-6 py-2 text-sm font-semibold text-[#121212] hover:bg-[#E0BE52]"
+            >
+              Play Again
+            </button>
+          </div>
+        </div>
+      )}
 
       <div className="mb-2 flex min-h-[28px] flex-wrap items-center gap-1 rounded border border-[#2A2A2A] bg-[#121212] px-2.5 py-1 text-xs text-[#C8C8C0]">
         <span className="mr-1 text-[10px] uppercase tracking-wider text-[#D4AF37]">
