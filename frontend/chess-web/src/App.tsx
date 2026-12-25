@@ -321,8 +321,9 @@ function DashboardPage() {
           <select
             aria-label="Choose your color"
             value={playerColor}
+            disabled={!isCreator && roomStatus === 'connected'}
             onChange={(e) => setPlayerColor(e.target.value as 'w' | 'b')}
-            className="rounded border border-[#2A2A2A] bg-[#121212] px-2 py-1.5 text-xs text-[#F5F5F0] focus:border-[#D4AF37] focus:outline-none"
+            className="rounded border border-[#2A2A2A] bg-[#121212] px-2 py-1.5 text-xs text-[#F5F5F0] focus:border-[#D4AF37] focus:outline-none disabled:opacity-50"
           >
             <option value="w">White</option>
             <option value="b">Black</option>
