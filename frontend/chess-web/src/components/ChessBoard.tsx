@@ -157,6 +157,26 @@ export function ChessBoard({
   suggestedMove = null,
   flipped = false,
 }: ChessBoardProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const onChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+
+  async function toggleFullscreen() {
+    try {
+      if (!document.fullscreenElement && containerRef.current) {
+        await containerRef.current.requestFullscreen();
+      } else if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // ignore if fullscreen is blocked by browser
+    }
+  }
   const gameRef = useRef(
     (() => {
       const saved = loadSavedFen(roomId);
@@ -326,10 +346,20 @@ export function ChessBoard({
   const history = game.history();
 
   return (
-    <div className="rounded-lg border border-[#2A2A2A] bg-[#181818] p-6">
+    <div
+      ref={containerRef}
+      className={`rounded-lg border border-[#2A2A2A] bg-[#181818] p-6 ${isFullscreen ? 'flex h-screen w-screen flex-col justify-center overflow-auto' : ''}`}
+    >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-semibold text-[#D4AF37]">Chess Board — {statusText}</h2>
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            className="rounded border border-[#D4AF37]/50 px-3 py-1 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10"
+          >
+            {isFullscreen ? 'Exit Full Screen' : 'Full Screen'}
+          </button>
           <button
             type="button"
             onClick={() => setIs3D((v) => !v)}
