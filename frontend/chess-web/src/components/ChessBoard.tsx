@@ -171,6 +171,7 @@ export function ChessBoard({
     })(),
   );
   const [fen, setFen] = useState(() => gameRef.current.fen());
+  const [fenHistory, setFenHistory] = useState<string[]>([]);
   const [selected, setSelected] = useState<Square | null>(null);
   const [lastMove, setLastMove] = useState<{ from: Square; to: Square } | null>(null);
   const [autoWhite, setAutoWhite] = useState(false);
@@ -212,11 +213,13 @@ export function ChessBoard({
   const isOver = game.isGameOver();
 
   function commitMove(from: Square, to: Square): boolean {
-    const next = new Chess(gameRef.current.fen());
+    const prevFen = gameRef.current.fen();
+    const next = new Chess(prevFen);
     const move = next.move({ from, to, promotion: 'q' });
     if (!move) return false;
     gameRef.current = next;
     const nextFen = next.fen();
+    setFenHistory((prev) => [...prev, prevFen]);
     saveFen(roomId, nextFen);
     setFen(nextFen);
     setLastMove({ from, to });
@@ -276,9 +279,23 @@ export function ChessBoard({
     }
   }
 
+  function handleUndo() {
+    if (fenHistory.length === 0) return;
+    const prevFen = fenHistory[fenHistory.length - 1];
+    setFenHistory((prev) => prev.slice(0, -1));
+    gameRef.current = new Chess(prevFen);
+    saveFen(roomId, prevFen);
+    setFen(prevFen);
+    setLastMove(null);
+    setSelected(null);
+    setLastError(null);
+    onFenChange?.(prevFen);
+  }
+
   function handleReset() {
     gameRef.current = new Chess();
     const freshFen = gameRef.current.fen();
+    setFenHistory([]);
     saveFen(roomId, freshFen);
     setFen(freshFen);
     setLastMove(null);
@@ -306,6 +323,14 @@ export function ChessBoard({
             className="rounded border border-[#D4AF37]/50 px-3 py-1 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10"
           >
             {is3D ? '2D View' : '3D View'}
+          </button>
+          <button
+            type="button"
+            onClick={handleUndo}
+            disabled={fenHistory.length === 0}
+            className="rounded border border-[#D4AF37]/50 px-3 py-1 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10 disabled:opacity-40"
+          >
+            Undo
           </button>
           <button
             type="button"
