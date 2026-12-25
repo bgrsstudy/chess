@@ -361,8 +361,8 @@ export function ChessBoard({
                           : isCapture
                             ? 'bg-red-500/35 ring-2 ring-inset ring-red-400'
                             : isLight
-                              ? 'bg-[#E2E4E8] hover:bg-[#ECEEF2]'
-                              : 'bg-[#2C3038] hover:bg-[#363B45]'
+                              ? 'bg-[#EAECEE] hover:bg-[#F3F4F6]'
+                              : 'bg-[#6E7A8C] hover:bg-[#7B889B]'
                     }`}
                   >
                     {c === 0 && (
