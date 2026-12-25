@@ -1,6 +1,14 @@
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000';
 
-export type UserRole = 'Player' | 'Owner';
+export type UserRole = 'Player' | 'Owner' | 0 | 1;
+
+export function formatRole(role: UserRole): 'Player' | 'Owner' {
+  return role === 'Owner' || role === 1 ? 'Owner' : 'Player';
+}
+
+export function isOwnerRole(role?: UserRole): boolean {
+  return role === 'Owner' || role === 1;
+}
 
 export interface AuthUser {
   id: string;

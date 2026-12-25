@@ -4,9 +4,10 @@ import { api, type NemotronExplanation, type StockfishAnalysis } from '../lib/ap
 interface DeveloperAiPanelProps {
   roomId: string;
   fen: string;
+  onBestMoveSuggested?: (bestMove: string | null) => void;
 }
 
-export function DeveloperAiPanel({ roomId, fen }: DeveloperAiPanelProps) {
+export function DeveloperAiPanel({ roomId, fen, onBestMoveSuggested }: DeveloperAiPanelProps) {
   const [analysis, setAnalysis] = useState<StockfishAnalysis | null>(null);
   const [explanation, setExplanation] = useState<NemotronExplanation | null>(null);
   const [question, setQuestion] = useState('');
@@ -19,6 +20,7 @@ export function DeveloperAiPanel({ roomId, fen }: DeveloperAiPanelProps) {
     try {
       const result = await api.analyze(roomId, 0, fen);
       setAnalysis(result);
+      onBestMoveSuggested?.(result.bestMove ?? null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Analysis failed');
     } finally {

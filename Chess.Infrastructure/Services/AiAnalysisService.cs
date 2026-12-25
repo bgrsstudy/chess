@@ -1,13 +1,35 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Chess.Application.Common.Interfaces;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 
 namespace Chess.Infrastructure.Services;
 
 /// <summary>
-/// Placeholder AI analysis service providing structured Stockfish and Nemotron responses.
-/// Replace internals with live Stockfish UCI / Nemotron API clients when configured.
+/// AI analysis service integrating with NVIDIA Nemotron (via OpenAI-compatible API)
+/// when NVIDIA_API_KEY / Ai:NvidiaApiKey is configured server-side.
 /// </summary>
 public sealed class AiAnalysisService : IAiAnalysisService
 {
+    private const string NvidiaEndpoint = "https://integrate.api.nvidia.com/v1/chat/completions";
+    private const string NemotronModel = "nvidia/nemotron-3-ultra-550b-a55b";
+
+    private readonly IConfiguration? _configuration;
+    private readonly ILogger<AiAnalysisService>? _logger;
+    private readonly HttpClient _httpClient;
+
+    public AiAnalysisService(
+        IConfiguration? configuration = null,
+        ILogger<AiAnalysisService>? logger = null,
+        HttpClient? httpClient = null)
+    {
+        _configuration = configuration;
+        _logger = logger;
+        _httpClient = httpClient ?? new HttpClient();
+    }
+
     public Task<StockfishAnalysisResult> AnalyzePositionAsync(string fen, CancellationToken ct = default)
     {
         var result = new StockfishAnalysisResult(
@@ -20,16 +42,71 @@ public sealed class AiAnalysisService : IAiAnalysisService
         return Task.FromResult(result);
     }
 
-    public Task<NemotronExplanationResult> ExplainPositionAsync(string fen, string? question, CancellationToken ct = default)
+    public async Task<NemotronExplanationResult> ExplainPositionAsync(
+        string fen,
+        string? question,
+        CancellationToken ct = default)
     {
+        var apiKey = _configuration?["Ai:NvidiaApiKey"]
+                     ?? Environment.GetEnvironmentVariable("NVIDIA_API_KEY");
+
         var promptContext = string.IsNullOrWhiteSpace(question)
-            ? "general position evaluation"
+            ? "Explain this chess position, key plans, and tactical ideas."
             : question.Trim();
 
-        var result = new NemotronExplanationResult(
-            Fen: fen,
-            Explanation: $"Analysis for ({promptContext}): Focus on controlling the center, developing minor pieces, and ensuring king safety.");
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            return new NemotronExplanationResult(
+                Fen: fen,
+                Explanation: $"Analysis for ({promptContext}): Focus on controlling the center, developing minor pieces, and ensuring king safety.");
+        }
 
-        return Task.FromResult(result);
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, NvidiaEndpoint);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+            request.Content = JsonContent.Create(new
+            {
+                model = NemotronModel,
+                messages = new[]
+                {
+                    new
+                    {
+                        role = "system",
+                        content = "You are a concise chess coach. Analyze the given FEN position and answer clearly."
+                    },
+                    new
+                    {
+                        role = "user",
+                        content = $"Position FEN: {fen}\nQuestion: {promptContext}"
+                    }
+                },
+                temperature = 0.6,
+                top_p = 0.95,
+                max_tokens = 1024,
+                stream = false
+            });
+
+            using var response = await _httpClient.SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger?.LogWarning("NVIDIA Nemotron API returned HTTP {StatusCode}.", (int)response.StatusCode);
+                return new NemotronExplanationResult(fen, $"Nemotron API error ({(int)response.StatusCode}).");
+            }
+
+            var json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: ct);
+            var content = json
+                .GetProperty("choices")[0]
+                .GetProperty("message")
+                .GetProperty("content")
+                .GetString() ?? "No explanation returned.";
+
+            return new NemotronExplanationResult(fen, content.Trim());
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogError(ex, "Failed to call NVIDIA Nemotron API.");
+            return new NemotronExplanationResult(fen, "Unable to reach Nemotron API right now.");
+        }
     }
 }

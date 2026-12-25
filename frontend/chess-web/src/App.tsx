@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, Route, Routes, useNavigate } from 'react-router-dom';
 import { ChessBoard } from './components/ChessBoard';
 import { DeveloperAiPanel } from './components/DeveloperAiPanel';
+import { formatRole, isOwnerRole } from './lib/api';
 import { useAuth } from './lib/auth';
 
 function Layout({ children }: { children: React.ReactNode }) {
@@ -19,7 +20,7 @@ function Layout({ children }: { children: React.ReactNode }) {
             <Link to="/dashboard" className="hover:text-[#D4AF37] transition-colors">Dashboard</Link>
             {user ? (
               <>
-                <span className="text-xs text-[#D4AF37]">{user.displayName} ({user.role})</span>
+                <span className="text-xs text-[#D4AF37]">{user.displayName} ({formatRole(user.role)})</span>
                 <button
                   type="button"
                   onClick={logout}
@@ -51,6 +52,7 @@ function Layout({ children }: { children: React.ReactNode }) {
 }
 
 function HomePage() {
+  const { user } = useAuth();
   return (
     <section className="mx-auto max-w-3xl text-center py-10">
       <p className="mb-3 text-xs font-medium uppercase tracking-[0.25em] text-[#D4AF37]">
@@ -64,18 +66,29 @@ function HomePage() {
         private developer-only analysis.
       </p>
       <div className="mt-8 flex flex-wrap justify-center gap-4">
-        <Link
-          to="/register"
-          className="rounded bg-[#D4AF37] px-6 py-2.5 text-sm font-semibold text-[#121212] hover:bg-[#E0BE52] transition-colors"
-        >
-          Get Started
-        </Link>
-        <Link
-          to="/login"
-          className="rounded border border-[#3A3A3A] px-6 py-2.5 text-sm font-semibold text-[#F5F5F0] hover:border-[#D4AF37]/60 hover:text-[#D4AF37] transition-colors"
-        >
-          Sign In
-        </Link>
+        {user ? (
+          <Link
+            to="/dashboard"
+            className="rounded bg-[#D4AF37] px-6 py-2.5 text-sm font-semibold text-[#121212] hover:bg-[#E0BE52] transition-colors"
+          >
+            Go to Dashboard
+          </Link>
+        ) : (
+          <>
+            <Link
+              to="/register"
+              className="rounded bg-[#D4AF37] px-6 py-2.5 text-sm font-semibold text-[#121212] hover:bg-[#E0BE52] transition-colors"
+            >
+              Get Started
+            </Link>
+            <Link
+              to="/login"
+              className="rounded border border-[#3A3A3A] px-6 py-2.5 text-sm font-semibold text-[#F5F5F0] hover:border-[#D4AF37]/60 hover:text-[#D4AF37] transition-colors"
+            >
+              Sign In
+            </Link>
+          </>
+        )}
       </div>
     </section>
   );
@@ -202,27 +215,86 @@ function RegisterPage() {
 
 function DashboardPage() {
   const { user } = useAuth();
+  const isOwner = isOwnerRole(user?.role);
   const [fen, setFen] = useState('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
+  const [roomId, setRoomId] = useState('demo-room');
+  const [joinCode, setJoinCode] = useState('');
+  const [suggestedMove, setSuggestedMove] = useState<string | null>(null);
+
+  function handleJoinRoom(e: React.FormEvent) {
+    e.preventDefault();
+    const cleaned = joinCode.trim();
+    if (!cleaned) return;
+    setRoomId(cleaned);
+    setSuggestedMove(null);
+  }
+
+  function handleCreateRoom() {
+    const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    setRoomId(code);
+    setJoinCode(code);
+    setSuggestedMove(null);
+  }
+
   return (
     <section className="space-y-6">
-      <div className="rounded-lg border border-[#2A2A2A] bg-[#181818] p-8">
-        <h1 className="text-2xl font-semibold text-[#D4AF37]">Dashboard</h1>
-        {user ? (
-          <p className="mt-3 text-sm text-[#A8A8A0]">
-            Signed in as <span className="text-[#F5F5F0]">{user.email}</span> — Role:{' '}
-            <span className="text-[#D4AF37]">{user.role}</span>
-          </p>
-        ) : (
-          <p className="mt-3 text-sm text-[#A8A8A0]">
-            Sign in to view your matches, ratings, and practice modes.
-          </p>
-        )}
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[#2A2A2A] bg-[#181818] p-6">
+        <div>
+          <h1 className="text-2xl font-semibold text-[#D4AF37]">Dashboard</h1>
+          {user ? (
+            <p className="mt-1 text-sm text-[#A8A8A0]">
+              Signed in as <span className="text-[#F5F5F0]">{user.email}</span> — Role:{' '}
+              <span className="text-[#D4AF37]">{formatRole(user.role)}</span>
+            </p>
+          ) : (
+            <p className="mt-1 text-sm text-[#A8A8A0]">
+              Sign in to view your matches, ratings, and practice modes.
+            </p>
+          )}
+        </div>
+
+        <form onSubmit={handleJoinRoom} className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-[#A8A8A0]">
+            Room: <strong className="text-[#D4AF37]">{roomId}</strong>
+          </span>
+          <input
+            type="text"
+            value={joinCode}
+            onChange={(e) => setJoinCode(e.target.value)}
+            placeholder="Enter room code"
+            className="w-36 rounded border border-[#2A2A2A] bg-[#121212] px-2.5 py-1.5 text-xs focus:border-[#D4AF37] focus:outline-none"
+          />
+          <button
+            type="submit"
+            className="rounded border border-[#D4AF37]/60 px-3 py-1.5 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10"
+          >
+            Join Room
+          </button>
+          <button
+            type="button"
+            onClick={handleCreateRoom}
+            className="rounded bg-[#D4AF37] px-3 py-1.5 text-xs font-medium text-[#121212] hover:bg-[#E0BE52]"
+          >
+            New Room
+          </button>
+        </form>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <ChessBoard onFenChange={setFen} />
-        {user?.role === 'Owner' && (
-          <DeveloperAiPanel roomId="demo-room" fen={fen} />
+        <ChessBoard
+          onFenChange={(nextFen) => {
+            setFen(nextFen);
+            setSuggestedMove(null);
+          }}
+          showAutoControls={isOwner}
+          suggestedMove={isOwner ? suggestedMove : null}
+        />
+        {isOwner && (
+          <DeveloperAiPanel
+            roomId={roomId}
+            fen={fen}
+            onBestMoveSuggested={setSuggestedMove}
+          />
         )}
       </div>
     </section>
