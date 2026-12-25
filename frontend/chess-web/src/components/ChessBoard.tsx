@@ -355,11 +355,11 @@ export function ChessBoard({
   return (
     <div
       ref={containerRef}
-      className={`rounded-lg border border-[#2A2A2A] bg-[#181818] p-6 ${isFullscreen ? 'flex h-screen w-screen flex-col justify-center overflow-auto' : ''}`}
+      className={`rounded-lg border border-[#2A2A2A] bg-[#181818] p-3 sm:p-6 ${isFullscreen ? 'flex h-screen w-screen flex-col justify-center overflow-auto' : ''}`}
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold text-[#D4AF37]">Chess Board — {statusText}</h2>
-        <div className="flex items-center gap-2">
+        <h2 className="text-base font-semibold text-[#D4AF37] sm:text-lg">Chess Board — {statusText}</h2>
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           <button
             type="button"
             onClick={toggleFullscreen}
@@ -488,7 +488,7 @@ export function ChessBoard({
                     type="button"
                     onClick={() => handleSquareClick(square)}
                     aria-label={square}
-                    className={`group relative flex aspect-square items-center justify-center text-3xl transition-all duration-150 sm:text-4xl ${
+                    className={`group relative flex aspect-square items-center justify-center text-2xl transition-all duration-150 sm:text-3xl md:text-4xl ${
                       isSelected
                         ? 'bg-[#D4AF37]/50 ring-2 ring-inset ring-[#D4AF37]'
                         : isSuggested

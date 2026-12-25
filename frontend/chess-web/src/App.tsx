@@ -14,12 +14,12 @@ function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col bg-[#121212] text-[#F5F5F0]">
       <header className="border-b border-[#2A2A2A] bg-[#181818]/90 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-4 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-3 py-3 sm:px-6 sm:py-4">
           <Link to="/" className="flex items-center gap-2 text-lg font-semibold tracking-wider text-[#D4AF37]">
             <span aria-hidden="true">♔</span>
             <span>CHESS</span>
           </Link>
-          <nav className="flex items-center gap-4 text-sm text-[#C8C8C0]">
+          <nav className="flex flex-wrap items-center gap-3 text-xs text-[#C8C8C0] sm:gap-4 sm:text-sm">
             <Link to="/" className="hover:text-[#D4AF37] transition-colors">Home</Link>
             <Link to="/dashboard" className="hover:text-[#D4AF37] transition-colors">Dashboard</Link>
             {user ? (
@@ -47,7 +47,7 @@ function Layout({ children }: { children: React.ReactNode }) {
           </nav>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-12 sm:px-6">{children}</main>
+      <main className="mx-auto w-full max-w-6xl flex-1 px-3 py-6 sm:px-6 sm:py-12">{children}</main>
       <footer className="border-t border-[#2A2A2A] py-6 text-center text-xs text-[#8A8A80]">
         CHESS — Online Multiplayer Chess
       </footer>
