@@ -378,22 +378,22 @@ export function ChessBoard({
         </div>
       )}
 
-      {capturePopup && (
-        <div className="mb-2 rounded border border-red-400/60 bg-red-900/40 px-3 py-1 text-center text-xs font-semibold text-red-200">
-          {capturePopup}
-        </div>
-      )}
+      <div className="mb-2 flex h-7 items-center justify-center">
+        {capturePopup && (
+          <div className="rounded border border-red-400/60 bg-red-900/40 px-3 py-0.5 text-center text-xs font-semibold text-red-200">
+            {capturePopup}
+          </div>
+        )}
+      </div>
 
-      {capturedBlack.length > 0 && (
-        <div className="mb-2 flex flex-wrap items-center gap-1 rounded border border-[#2A2A2A] bg-[#121212] px-2.5 py-1 text-xs text-[#C8C8C0]">
-          <span className="mr-1 text-[10px] uppercase tracking-wider text-[#D4AF37]">
-            Captured ({capturedBlack.length}):
-          </span>
-          {capturedBlack.map((p, i) => (
-            <span key={i} className="text-base leading-none">{p}</span>
-          ))}
-        </div>
-      )}
+      <div className="mb-2 flex min-h-[28px] flex-wrap items-center gap-1 rounded border border-[#2A2A2A] bg-[#121212] px-2.5 py-1 text-xs text-[#C8C8C0]">
+        <span className="mr-1 text-[10px] uppercase tracking-wider text-[#D4AF37]">
+          Captured ({capturedBlack.length}):
+        </span>
+        {capturedBlack.map((p, i) => (
+          <span key={i} className="text-base leading-none">{p}</span>
+        ))}
+      </div>
 
       <div className="flex justify-center py-2" style={{ perspective: '900px' }}>
         <div
@@ -474,16 +474,14 @@ export function ChessBoard({
 
       {lastError && <p className="mt-3 text-xs text-red-400">{lastError}</p>}
 
-      {capturedWhite.length > 0 && (
-        <div className="mt-2 flex flex-wrap items-center gap-1 rounded border border-[#2A2A2A] bg-[#121212] px-2.5 py-1 text-xs text-[#C8C8C0]">
-          <span className="mr-1 text-[10px] uppercase tracking-wider text-[#A8A8A0]">
-            White Lost ({capturedWhite.length}):
-          </span>
-          {capturedWhite.map((p, i) => (
-            <span key={i} className="text-base leading-none">{p}</span>
-          ))}
-        </div>
-      )}
+      <div className="mt-2 flex min-h-[28px] flex-wrap items-center gap-1 rounded border border-[#2A2A2A] bg-[#121212] px-2.5 py-1 text-xs text-[#C8C8C0]">
+        <span className="mr-1 text-[10px] uppercase tracking-wider text-[#A8A8A0]">
+          White Lost ({capturedWhite.length}):
+        </span>
+        {capturedWhite.map((p, i) => (
+          <span key={i} className="text-base leading-none">{p}</span>
+        ))}
+      </div>
 
       {history.length > 0 && (
         <p className="mt-4 max-h-20 overflow-y-auto text-xs text-[#A8A8A0]">
