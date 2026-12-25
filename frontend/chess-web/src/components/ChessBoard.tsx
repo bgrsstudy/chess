@@ -170,6 +170,7 @@ export function ChessBoard({
   );
   const [fen, setFen] = useState(() => gameRef.current.fen());
   const [selected, setSelected] = useState<Square | null>(null);
+  const [lastMove, setLastMove] = useState<{ from: Square; to: Square } | null>(null);
   const [autoWhite, setAutoWhite] = useState(false);
   const [autoBlack, setAutoBlack] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
@@ -178,7 +179,17 @@ export function ChessBoard({
   useEffect(() => {
     if (!externalFen || externalFen === gameRef.current.fen()) return;
     try {
-      gameRef.current = new Chess(externalFen);
+      const prev = new Chess(gameRef.current.fen());
+      const next = new Chess(externalFen);
+      const legal = prev.moves({ verbose: true });
+      const matched = legal.find((m) => {
+        const test = new Chess(prev.fen());
+        test.move(m);
+        return test.fen() === next.fen();
+      });
+      if (matched) setLastMove({ from: matched.from, to: matched.to });
+
+      gameRef.current = next;
       saveFen(roomId, externalFen);
       setFen(externalFen);
       setSelected(null);
@@ -206,6 +217,7 @@ export function ChessBoard({
     const nextFen = next.fen();
     saveFen(roomId, nextFen);
     setFen(nextFen);
+    setLastMove({ from, to });
     setSelected(null);
     setLastError(null);
     onFenChange?.(nextFen);
@@ -267,6 +279,7 @@ export function ChessBoard({
     const freshFen = gameRef.current.fen();
     saveFen(roomId, freshFen);
     setFen(freshFen);
+    setLastMove(null);
     setSelected(null);
     setLastError(null);
     onFenChange?.(freshFen);
@@ -346,6 +359,7 @@ export function ChessBoard({
                 const suggestedFrom = suggestedMove && suggestedMove.length >= 4 ? suggestedMove.slice(0, 2) : null;
                 const suggestedTo = suggestedMove && suggestedMove.length >= 4 ? suggestedMove.slice(2, 4) : null;
                 const isSuggested = showAutoControls && (square === suggestedFrom || square === suggestedTo);
+                const isLastMove = lastMove?.from === square || lastMove?.to === square;
 
                 return (
                   <button
@@ -355,14 +369,16 @@ export function ChessBoard({
                     aria-label={square}
                     className={`group relative flex aspect-square items-center justify-center text-3xl transition-all duration-150 sm:text-4xl ${
                       isSelected
-                        ? 'bg-[#D4AF37]/35 ring-2 ring-inset ring-[#D4AF37]'
+                        ? 'bg-[#D4AF37]/50 ring-2 ring-inset ring-[#D4AF37]'
                         : isSuggested
-                          ? 'bg-emerald-500/35 ring-2 ring-inset ring-emerald-400'
+                          ? 'bg-emerald-500/45 ring-2 ring-inset ring-emerald-300'
                           : isCapture
-                            ? 'bg-red-500/35 ring-2 ring-inset ring-red-400'
-                            : isLight
-                              ? 'bg-[#EAECEE] hover:bg-[#F3F4F6]'
-                              : 'bg-[#6E7A8C] hover:bg-[#7B889B]'
+                            ? 'bg-red-500/40 ring-2 ring-inset ring-red-400'
+                            : isLastMove
+                              ? 'bg-amber-400/50 ring-2 ring-inset ring-amber-300'
+                              : isLight
+                                ? 'bg-[#EAECEE] hover:bg-[#F3F4F6]'
+                                : 'bg-[#6E7A8C] hover:bg-[#7B889B]'
                     }`}
                   >
                     {c === 0 && (
