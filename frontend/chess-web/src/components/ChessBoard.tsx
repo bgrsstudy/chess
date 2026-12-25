@@ -272,7 +272,7 @@ export function ChessBoard({
     onFenChange?.(freshFen);
   }
 
-  let statusText = `${turn === 'w' ? 'White' : 'Black'} to move`;
+  let statusText = turn === 'w' ? 'White — Your turn' : 'Black — Opponent, it is your turn!';
   if (game.isCheckmate()) statusText = `Checkmate — ${turn === 'w' ? 'Black' : 'White'} wins!`;
   else if (game.isStalemate()) statusText = 'Stalemate — Draw';
   else if (game.isDraw()) statusText = 'Draw';
@@ -379,8 +379,8 @@ export function ChessBoard({
                       <span
                         className={`select-none transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:scale-110 ${
                           cell.color === 'w'
-                            ? 'bg-gradient-to-b from-[#FFFFFF] via-[#F7E7B4] to-[#C8A44D] bg-clip-text text-transparent drop-shadow-[0_3px_2px_rgba(0,0,0,0.65)]'
-                            : 'bg-gradient-to-b from-[#555B66] via-[#1C1F24] to-[#08090B] bg-clip-text text-transparent drop-shadow-[0_3px_2px_rgba(0,0,0,0.75)]'
+                            ? 'text-[#FFFDF5] drop-shadow-[0_2px_2px_rgba(0,0,0,0.95)]'
+                            : 'text-[#0B0D10] [text-shadow:0_0_2px_rgba(255,230,150,0.95),0_1px_2px_rgba(255,255,255,0.85)]'
                         }`}
                       >
                         {PIECE_UNICODE[`${cell.color}${cell.type}`]}
