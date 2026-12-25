@@ -40,7 +40,7 @@ public sealed class AiAnalysisService : IAiAnalysisService
             _configuration?["Ai:StockfishDepth"] ?? Environment.GetEnvironmentVariable("STOCKFISH_DEPTH"),
             out var parsedDepth) && parsedDepth is >= 1 and <= 24
             ? parsedDepth
-            : 16;
+            : 10;
 
         if (stockfishPath is not null && File.Exists(stockfishPath))
         {
