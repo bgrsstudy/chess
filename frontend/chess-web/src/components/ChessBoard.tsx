@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type Square } from 'chess.js';
+import { ChessPiece3D } from './ChessPiece3D';
 
 const PIECE_UNICODE: Record<string, string> = {
   wp: '♙', wn: '♘', wb: '♗', wr: '♖', wq: '♕', wk: '♔',
@@ -527,18 +528,7 @@ export function ChessBoard({
                         {file}
                       </span>
                     )}
-                    {cell ? (
-                      <span
-                        className={`select-none transition-transform duration-150 group-hover:-translate-y-1 group-hover:scale-110 ${
-                          cell.color === 'w'
-                            ? 'text-[#FFFDF5] [filter:drop-shadow(0_3px_2px_rgba(0,0,0,0.55))_drop-shadow(0_6px_4px_rgba(0,0,0,0.35))]'
-                            : 'text-[#111317] [filter:drop-shadow(0_3px_2px_rgba(0,0,0,0.65))_drop-shadow(0_6px_4px_rgba(0,0,0,0.4))] [text-shadow:0_0_2px_rgba(255,230,150,0.85),0_1px_1px_rgba(255,255,255,0.65)]'
-                        }`}
-                        style={is3D ? { transform: 'translateY(-3px) scale(1.06)' } : undefined}
-                      >
-                        {PIECE_UNICODE[`${cell.color}${cell.type}`]}
-                      </span>
-                    ) : null}
+                    {cell ? <ChessPiece3D color={cell.color} type={cell.type} /> : null}
                     {isLegal && !cell && (
                       castleLabel ? (
                         <span className="absolute rounded bg-sky-500/90 px-1 py-0.5 text-[9px] font-bold leading-none text-white shadow">
