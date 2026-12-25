@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type StockfishAnalysis } from '../lib/api';
+import { CameraAnalyzer } from './CameraAnalyzer';
 
 interface ChatMessage {
   role: 'user' | 'ai';
@@ -161,6 +162,8 @@ export function DeveloperAiPanel({ roomId, fen, onBestMoveSuggested }: Developer
           ))}
         </div>
       )}
+
+      <CameraAnalyzer />
     </aside>
   );
 }
