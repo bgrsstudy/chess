@@ -124,6 +124,7 @@ function chooseAutoMove(game: Chess, depth = 3) {
 
 interface ChessBoardProps {
   roomId?: string;
+  externalFen?: string | null;
   onFenChange?: (fen: string) => void;
   showAutoControls?: boolean;
   suggestedMove?: string | null;
@@ -149,6 +150,7 @@ function saveFen(roomId: string, fen: string): void {
 
 export function ChessBoard({
   roomId = 'demo-room',
+  externalFen = null,
   onFenChange,
   showAutoControls = false,
   suggestedMove = null,
@@ -171,6 +173,19 @@ export function ChessBoard({
   const [autoWhite, setAutoWhite] = useState(false);
   const [autoBlack, setAutoBlack] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!externalFen || externalFen === gameRef.current.fen()) return;
+    try {
+      gameRef.current = new Chess(externalFen);
+      saveFen(roomId, externalFen);
+      setFen(externalFen);
+      setSelected(null);
+      setLastError(null);
+    } catch {
+      // ignore invalid remote FEN
+    }
+  }, [externalFen, roomId]);
 
   const game = useMemo(() => new Chess(fen), [fen]);
   const board = game.board();

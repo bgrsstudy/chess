@@ -22,6 +22,12 @@ public sealed class GameHub : Hub
         await Groups.AddToGroupAsync(Context.ConnectionId, roomCode);
     }
 
+    public async Task BroadcastMove(string roomCode, string fen)
+    {
+        // Only broadcast the board FEN — never any private developer AI analysis.
+        await Clients.OthersInGroup(roomCode).SendAsync("MoveReceived", fen, Context.ConnectionAborted);
+    }
+
     [Authorize]
     public async Task<StockfishAnalysisResult> RequestDeveloperAnalysis(string roomCode, GameMode mode, string fen)
     {

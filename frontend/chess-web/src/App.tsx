@@ -1,9 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, Route, Routes, useNavigate } from 'react-router-dom';
+import * as signalR from '@microsoft/signalr';
 import { ChessBoard } from './components/ChessBoard';
 import { DeveloperAiPanel } from './components/DeveloperAiPanel';
 import { formatRole, isOwnerRole } from './lib/api';
 import { useAuth } from './lib/auth';
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000';
 
 function Layout({ children }: { children: React.ReactNode }) {
   const { user, logout } = useAuth();
@@ -217,20 +220,51 @@ function DashboardPage() {
   const { user } = useAuth();
   const isOwner = isOwnerRole(user?.role);
   const [fen, setFen] = useState('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
+  const [externalFen, setExternalFen] = useState<string | null>(null);
   const [roomId, setRoomId] = useState('demo-room');
   const [joinCode, setJoinCode] = useState('');
   const [suggestedMove, setSuggestedMove] = useState<string | null>(null);
+  const [roomStatus, setRoomStatus] = useState<'connecting' | 'connected' | 'offline'>('connecting');
+  const connectionRef = useRef<signalR.HubConnection | null>(null);
+
+  useEffect(() => {
+    const connection = new signalR.HubConnectionBuilder()
+      .withUrl(`${API_BASE}/hubs/game`)
+      .withAutomaticReconnect()
+      .build();
+
+    connection.on('MoveReceived', (remoteFen: string) => {
+      setExternalFen(remoteFen);
+      setFen(remoteFen);
+      setSuggestedMove(null);
+    });
+
+    connectionRef.current = connection;
+    setRoomStatus('connecting');
+
+    connection
+      .start()
+      .then(() => connection.invoke('JoinRoom', roomId))
+      .then(() => setRoomStatus('connected'))
+      .catch(() => setRoomStatus('offline'));
+
+    return () => {
+      connection.stop().catch(() => {});
+    };
+  }, [roomId]);
 
   function handleJoinRoom(e: React.FormEvent) {
     e.preventDefault();
-    const cleaned = joinCode.trim();
+    const cleaned = joinCode.trim().toUpperCase();
     if (!cleaned) return;
+    setExternalFen(null);
     setRoomId(cleaned);
     setSuggestedMove(null);
   }
 
   function handleCreateRoom() {
     const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    setExternalFen(null);
     setRoomId(code);
     setJoinCode(code);
     setSuggestedMove(null);
@@ -256,6 +290,17 @@ function DashboardPage() {
         <form onSubmit={handleJoinRoom} className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-[#A8A8A0]">
             Room: <strong className="text-[#D4AF37]">{roomId}</strong>
+          </span>
+          <span
+            className={`rounded px-2 py-0.5 text-[10px] uppercase tracking-wider ${
+              roomStatus === 'connected'
+                ? 'bg-emerald-900/50 text-emerald-300'
+                : roomStatus === 'connecting'
+                  ? 'bg-yellow-900/50 text-yellow-300'
+                  : 'bg-red-900/50 text-red-300'
+            }`}
+          >
+            {roomStatus}
           </span>
           <input
             type="text"
@@ -284,9 +329,13 @@ function DashboardPage() {
         <ChessBoard
           key={roomId}
           roomId={roomId}
+          externalFen={externalFen}
           onFenChange={(nextFen) => {
             setFen(nextFen);
             setSuggestedMove(null);
+            if (connectionRef.current?.state === signalR.HubConnectionState.Connected) {
+              connectionRef.current.invoke('BroadcastMove', roomId, nextFen).catch(() => {});
+            }
           }}
           showAutoControls={isOwner}
           suggestedMove={isOwner ? suggestedMove : null}
