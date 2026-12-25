@@ -14,7 +14,7 @@ namespace Chess.Infrastructure.Services;
 public sealed class AiAnalysisService : IAiAnalysisService
 {
     private const string NvidiaEndpoint = "https://integrate.api.nvidia.com/v1/chat/completions";
-    private const string NemotronModel = "nvidia/nemotron-3-ultra-550b-a55b";
+    private const string DefaultNemotronModel = "nvidia/llama-3.1-nemotron-70b-instruct";
 
     private readonly IConfiguration? _configuration;
     private readonly ILogger<AiAnalysisService>? _logger;
@@ -61,13 +61,17 @@ public sealed class AiAnalysisService : IAiAnalysisService
                 Explanation: $"Analysis for ({promptContext}): Focus on controlling the center, developing minor pieces, and ensuring king safety.");
         }
 
+        var model = _configuration?["Ai:NvidiaModel"]
+                    ?? Environment.GetEnvironmentVariable("NVIDIA_MODEL")
+                    ?? DefaultNemotronModel;
+
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, NvidiaEndpoint);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
             request.Content = JsonContent.Create(new
             {
-                model = NemotronModel,
+                model,
                 messages = new[]
                 {
                     new
@@ -90,8 +94,9 @@ public sealed class AiAnalysisService : IAiAnalysisService
             using var response = await _httpClient.SendAsync(request, ct);
             if (!response.IsSuccessStatusCode)
             {
-                _logger?.LogWarning("NVIDIA Nemotron API returned HTTP {StatusCode}.", (int)response.StatusCode);
-                return new NemotronExplanationResult(fen, $"Nemotron API error ({(int)response.StatusCode}).");
+                var errorBody = await response.Content.ReadAsStringAsync(ct);
+                _logger?.LogWarning("NVIDIA Nemotron API returned HTTP {StatusCode} for model {Model}: {Body}", (int)response.StatusCode, model, errorBody);
+                return new NemotronExplanationResult(fen, $"Nemotron API error ({(int)response.StatusCode}) for model '{model}'.");
             }
 
             var json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: ct);
