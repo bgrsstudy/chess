@@ -36,11 +36,17 @@ public sealed class AiAnalysisService : IAiAnalysisService
                             ?? Environment.GetEnvironmentVariable("STOCKFISH_PATH")
                             ?? (File.Exists("/usr/games/stockfish") ? "/usr/games/stockfish" : null);
 
+        var depth = int.TryParse(
+            _configuration?["Ai:StockfishDepth"] ?? Environment.GetEnvironmentVariable("STOCKFISH_DEPTH"),
+            out var parsedDepth) && parsedDepth is >= 1 and <= 24
+            ? parsedDepth
+            : 16;
+
         if (stockfishPath is not null && File.Exists(stockfishPath))
         {
             try
             {
-                return await RunStockfishUciAsync(stockfishPath, fen, ct);
+                return await RunStockfishUciAsync(stockfishPath, fen, depth, ct);
             }
             catch (Exception ex)
             {
@@ -59,6 +65,7 @@ public sealed class AiAnalysisService : IAiAnalysisService
     private static async Task<StockfishAnalysisResult> RunStockfishUciAsync(
         string stockfishPath,
         string fen,
+        int depth,
         CancellationToken ct)
     {
         using var process = new System.Diagnostics.Process
@@ -73,12 +80,6 @@ public sealed class AiAnalysisService : IAiAnalysisService
                 CreateNoWindow = true
             }
         };
-
-        var depth = int.TryParse(
-            _configuration?["Ai:StockfishDepth"] ?? Environment.GetEnvironmentVariable("STOCKFISH_DEPTH"),
-            out var parsedDepth) && parsedDepth is >= 1 and <= 24
-            ? parsedDepth
-            : 16;
 
         process.Start();
         await process.StandardInput.WriteLineAsync("uci");
