@@ -209,7 +209,7 @@ public sealed class AiAnalysisService : IAiAnalysisService
         catch (Exception ex)
         {
             _logger?.LogError(ex, "Failed to call NVIDIA Nemotron API.");
-            return new NemotronExplanationResult(fen, "Unable to reach Nemotron API right now.");
+            return new NemotronExplanationResult(fen, $"Unable to reach AI API: {ex.Message}");
         }
     }
 }
