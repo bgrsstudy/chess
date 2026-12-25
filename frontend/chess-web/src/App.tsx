@@ -224,6 +224,7 @@ function DashboardPage() {
   const [roomId, setRoomId] = useState('demo-room');
   const [joinCode, setJoinCode] = useState('');
   const [playerColor, setPlayerColor] = useState<'w' | 'b'>('w');
+  const [isCreator, setIsCreator] = useState(false);
   const [suggestedMove, setSuggestedMove] = useState<string | null>(null);
   const [roomStatus, setRoomStatus] = useState<'connecting' | 'connected' | 'offline'>('connecting');
   const connectionRef = useRef<signalR.HubConnection | null>(null);
@@ -240,24 +241,37 @@ function DashboardPage() {
       setSuggestedMove(null);
     });
 
+    connection.on('ColorAssigned', (assigned: string) => {
+      if (assigned === 'w' || assigned === 'b') {
+        setPlayerColor(assigned);
+      }
+    });
+
     connectionRef.current = connection;
     setRoomStatus('connecting');
 
     connection
       .start()
-      .then(() => connection.invoke('JoinRoom', roomId))
-      .then(() => setRoomStatus('connected'))
+      .then(() => connection.invoke<string>('JoinRoomWithColor', roomId, playerColor, isCreator))
+      .then((assigned) => {
+        if (assigned === 'w' || assigned === 'b') {
+          setPlayerColor(assigned);
+        }
+        setRoomStatus('connected');
+      })
       .catch(() => setRoomStatus('offline'));
 
     return () => {
       connection.stop().catch(() => {});
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomId]);
 
   function handleJoinRoom(e: React.FormEvent) {
     e.preventDefault();
     const cleaned = joinCode.trim().toUpperCase();
     if (!cleaned) return;
+    setIsCreator(false);
     setExternalFen(null);
     setRoomId(cleaned);
     setSuggestedMove(null);
@@ -265,6 +279,7 @@ function DashboardPage() {
 
   function handleCreateRoom() {
     const code = Math.random().toString(36).slice(2, 8).toUpperCase();
+    setIsCreator(true);
     setExternalFen(null);
     setRoomId(code);
     setJoinCode(code);

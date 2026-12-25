@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Claims;
 using Chess.Application.Common.Interfaces;
 using Chess.Domain.Enums;
@@ -8,6 +9,8 @@ namespace Chess.API.Hubs;
 
 public sealed class GameHub : Hub
 {
+    private static readonly ConcurrentDictionary<string, string> RoomHostColors = new(StringComparer.OrdinalIgnoreCase);
+
     private readonly IAiPermissionService _aiPermissions;
     private readonly IAiAnalysisService _aiAnalysis;
 
@@ -20,6 +23,26 @@ public sealed class GameHub : Hub
     public async Task JoinRoom(string roomCode)
     {
         await Groups.AddToGroupAsync(Context.ConnectionId, roomCode);
+    }
+
+    public async Task<string> JoinRoomWithColor(string roomCode, string preferredColor, bool isCreator)
+    {
+        await Groups.AddToGroupAsync(Context.ConnectionId, roomCode);
+        var normalized = string.Equals(preferredColor, "b", StringComparison.OrdinalIgnoreCase) ? "b" : "w";
+
+        string assigned;
+        if (isCreator || !RoomHostColors.ContainsKey(roomCode))
+        {
+            RoomHostColors[roomCode] = normalized;
+            assigned = normalized;
+        }
+        else
+        {
+            assigned = RoomHostColors[roomCode] == "w" ? "b" : "w";
+        }
+
+        await Clients.Caller.SendAsync("ColorAssigned", assigned, Context.ConnectionAborted);
+        return assigned;
     }
 
     public async Task BroadcastMove(string roomCode, string fen)
