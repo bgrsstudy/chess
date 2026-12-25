@@ -30,16 +30,107 @@ public sealed class AiAnalysisService : IAiAnalysisService
         _httpClient = httpClient ?? new HttpClient();
     }
 
-    public Task<StockfishAnalysisResult> AnalyzePositionAsync(string fen, CancellationToken ct = default)
+    public async Task<StockfishAnalysisResult> AnalyzePositionAsync(string fen, CancellationToken ct = default)
     {
-        var result = new StockfishAnalysisResult(
+        var stockfishPath = _configuration?["Ai:StockfishPath"]
+                            ?? Environment.GetEnvironmentVariable("STOCKFISH_PATH")
+                            ?? (File.Exists("/usr/games/stockfish") ? "/usr/games/stockfish" : null);
+
+        if (stockfishPath is not null && File.Exists(stockfishPath))
+        {
+            try
+            {
+                return await RunStockfishUciAsync(stockfishPath, fen, ct);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogWarning(ex, "Stockfish UCI execution failed; falling back to default summary.");
+            }
+        }
+
+        return new StockfishAnalysisResult(
             Fen: fen,
             BestMove: "e2e4",
             AlternativeMoves: ["d2d4", "g1f3", "c2c4"],
             Evaluation: "+0.25",
-            TacticalSummary: "Balanced opening position; central control and piece development are prioritized.");
+            TacticalSummary: "Stockfish binary not found on host; configure STOCKFISH_PATH or deploy via Docker.");
+    }
 
-        return Task.FromResult(result);
+    private static async Task<StockfishAnalysisResult> RunStockfishUciAsync(
+        string stockfishPath,
+        string fen,
+        CancellationToken ct)
+    {
+        using var process = new System.Diagnostics.Process
+        {
+            StartInfo = new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = stockfishPath,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            }
+        };
+
+        process.Start();
+        await process.StandardInput.WriteLineAsync("uci");
+        await process.StandardInput.WriteLineAsync($"position fen {fen}");
+        await process.StandardInput.WriteLineAsync("go depth 12");
+        await process.StandardInput.FlushAsync(ct);
+
+        string bestMove = "e2e4";
+        string eval = "0.00";
+        List<string> pvMoves = [];
+
+        while (!ct.IsCancellationRequested)
+        {
+            var line = await process.StandardOutput.ReadLineAsync(ct);
+            if (line is null) break;
+
+            if (line.StartsWith("info ", StringComparison.Ordinal))
+            {
+                var cpIdx = line.IndexOf("score cp ", StringComparison.Ordinal);
+                if (cpIdx >= 0)
+                {
+                    var cpPart = line[(cpIdx + 9)..].Split(' ', 2)[0];
+                    if (int.TryParse(cpPart, out var cp))
+                        eval = $"{(cp >= 0 ? "+" : "")}{cp / 100.0:0.00}";
+                }
+                else
+                {
+                    var mateIdx = line.IndexOf("score mate ", StringComparison.Ordinal);
+                    if (mateIdx >= 0)
+                    {
+                        var matePart = line[(mateIdx + 11)..].Split(' ', 2)[0];
+                        eval = $"M{matePart}";
+                    }
+                }
+
+                var pvIdx = line.IndexOf(" pv ", StringComparison.Ordinal);
+                if (pvIdx >= 0)
+                {
+                    pvMoves = line[(pvIdx + 4)..].Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(4).ToList();
+                }
+            }
+            else if (line.StartsWith("bestmove ", StringComparison.Ordinal))
+            {
+                bestMove = line.Split(' ', StringSplitOptions.RemoveEmptyEntries).ElementAtOrDefault(1) ?? bestMove;
+                break;
+            }
+        }
+
+        await process.StandardInput.WriteLineAsync("quit");
+        process.Kill(entireProcessTree: true);
+
+        var alternatives = pvMoves.Skip(1).Take(3).ToArray();
+        return new StockfishAnalysisResult(
+            Fen: fen,
+            BestMove: bestMove,
+            AlternativeMoves: alternatives.Length > 0 ? alternatives : [],
+            Evaluation: eval,
+            TacticalSummary: $"Stockfish depth 12 evaluation: {eval}. Principal line: {string.Join(" ", pvMoves)}.");
     }
 
     public async Task<NemotronExplanationResult> ExplainPositionAsync(

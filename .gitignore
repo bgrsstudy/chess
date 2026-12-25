@@ -29,6 +29,10 @@ secrets.json
 Thumbs.db
 desktop.ini
 
+# Local archives
+Stockfish-master.zip
+Stockfish-master/
+
 # Visual Studio / Rider user-specific files
 .vs/
 *.rsuser
