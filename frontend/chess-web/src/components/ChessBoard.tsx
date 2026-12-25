@@ -327,14 +327,14 @@ export function ChessBoard({
 
       <div className="flex justify-center py-2" style={{ perspective: '900px' }}>
         <div
-          className="w-full max-w-[440px] rounded-xl border-4 border-[#5C3A21] bg-gradient-to-br from-[#6B4423] via-[#4A2E19] to-[#2F1C0E] p-3 shadow-[0_24px_48px_rgba(0,0,0,0.65),inset_0_2px_4px_rgba(255,215,150,0.2)] transition-transform duration-300"
+          className="w-full max-w-[440px] rounded-xl border border-[#3A3A3A] bg-[#161618] p-2 shadow-[0_20px_45px_rgba(0,0,0,0.6)] transition-transform duration-300"
           style={
             is3D
-              ? { transform: 'rotateX(16deg)', transformStyle: 'preserve-3d' }
+              ? { transform: 'rotateX(14deg)', transformStyle: 'preserve-3d' }
               : { transform: 'none' }
           }
         >
-          <div className="grid aspect-square grid-cols-8 overflow-hidden rounded border-2 border-[#3A2212] shadow-inner">
+          <div className="grid aspect-square grid-cols-8 overflow-hidden rounded-lg border border-[#2C2C30]">
             {RANKS.map((rank, r) =>
               FILES.map((file, c) => {
                 const square = `${file}${rank}` as Square;
@@ -353,41 +353,41 @@ export function ChessBoard({
                     type="button"
                     onClick={() => handleSquareClick(square)}
                     aria-label={square}
-                    className={`relative flex aspect-square items-center justify-center text-3xl transition-colors sm:text-4xl ${
+                    className={`group relative flex aspect-square items-center justify-center text-3xl transition-all duration-150 sm:text-4xl ${
                       isSelected
-                        ? 'bg-[#D4AF37]/80 ring-2 ring-inset ring-[#FFF3B0]'
+                        ? 'bg-[#D4AF37]/35 ring-2 ring-inset ring-[#D4AF37]'
                         : isSuggested
-                          ? 'bg-emerald-600/75 ring-2 ring-inset ring-emerald-300'
+                          ? 'bg-emerald-500/35 ring-2 ring-inset ring-emerald-400'
                           : isCapture
-                            ? 'bg-red-700/75 hover:bg-red-600/80'
+                            ? 'bg-red-500/35 ring-2 ring-inset ring-red-400'
                             : isLight
-                              ? 'bg-gradient-to-br from-[#E7D0A9] to-[#D4B483] hover:from-[#EFE0C2] hover:to-[#DCC193]'
-                              : 'bg-gradient-to-br from-[#8C5E3C] to-[#6E4427] hover:from-[#9D6B46] hover:to-[#7D4F2E]'
+                              ? 'bg-[#E2E4E8] hover:bg-[#ECEEF2]'
+                              : 'bg-[#2C3038] hover:bg-[#363B45]'
                     }`}
                   >
                     {c === 0 && (
-                      <span className={`pointer-events-none absolute left-0.5 top-0.5 text-[9px] font-bold leading-none ${isLight ? 'text-[#6E4427]' : 'text-[#E7D0A9]'}`}>
+                      <span className={`pointer-events-none absolute left-1 top-0.5 text-[9px] font-semibold leading-none ${isLight ? 'text-[#4B515C]' : 'text-[#9BA1AE]'}`}>
                         {rank}
                       </span>
                     )}
                     {r === 7 && (
-                      <span className={`pointer-events-none absolute bottom-0.5 right-0.5 text-[9px] font-bold leading-none ${isLight ? 'text-[#6E4427]' : 'text-[#E7D0A9]'}`}>
+                      <span className={`pointer-events-none absolute bottom-0.5 right-1 text-[9px] font-semibold leading-none ${isLight ? 'text-[#4B515C]' : 'text-[#9BA1AE]'}`}>
                         {file}
                       </span>
                     )}
                     {cell ? (
                       <span
-                        className={
+                        className={`select-none transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:scale-110 ${
                           cell.color === 'w'
-                            ? 'select-none text-[#FFF9EC] drop-shadow-[0_2px_2px_rgba(0,0,0,0.85)]'
-                            : 'select-none text-[#1A1410] drop-shadow-[0_1px_2px_rgba(255,220,160,0.45)]'
-                        }
+                            ? 'bg-gradient-to-b from-[#FFFFFF] via-[#F7E7B4] to-[#C8A44D] bg-clip-text text-transparent drop-shadow-[0_3px_2px_rgba(0,0,0,0.65)]'
+                            : 'bg-gradient-to-b from-[#555B66] via-[#1C1F24] to-[#08090B] bg-clip-text text-transparent drop-shadow-[0_3px_2px_rgba(0,0,0,0.75)]'
+                        }`}
                       >
                         {PIECE_UNICODE[`${cell.color}${cell.type}`]}
                       </span>
                     ) : null}
                     {isLegal && !cell && (
-                      <span className="absolute h-3 w-3 rounded-full bg-[#1A1410]/45 ring-1 ring-[#FFF3B0]/70" />
+                      <span className="absolute h-2.5 w-2.5 rounded-full bg-[#D4AF37]/80 shadow-[0_0_6px_rgba(212,175,55,0.6)]" />
                     )}
                   </button>
                 );
