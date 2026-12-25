@@ -1,6 +1,10 @@
-import { Link, Route, Routes } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, Route, Routes, useNavigate } from 'react-router-dom';
+import { DeveloperAiPanel } from './components/DeveloperAiPanel';
+import { useAuth } from './lib/auth';
 
 function Layout({ children }: { children: React.ReactNode }) {
+  const { user, logout } = useAuth();
   return (
     <div className="min-h-screen flex flex-col bg-[#121212] text-[#F5F5F0]">
       <header className="border-b border-[#2A2A2A] bg-[#181818]/90 backdrop-blur">
@@ -12,19 +16,34 @@ function Layout({ children }: { children: React.ReactNode }) {
           <nav className="flex items-center gap-4 text-sm text-[#C8C8C0]">
             <Link to="/" className="hover:text-[#D4AF37] transition-colors">Home</Link>
             <Link to="/dashboard" className="hover:text-[#D4AF37] transition-colors">Dashboard</Link>
-            <Link to="/login" className="hover:text-[#D4AF37] transition-colors">Login</Link>
-            <Link
-              to="/register"
-              className="rounded border border-[#D4AF37]/60 px-3 py-1.5 text-[#D4AF37] hover:bg-[#D4AF37]/10 transition-colors"
-            >
-              Register
-            </Link>
+            {user ? (
+              <>
+                <span className="text-xs text-[#D4AF37]">{user.displayName} ({user.role})</span>
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="rounded border border-[#3A3A3A] px-3 py-1.5 text-xs hover:border-[#D4AF37]/60 hover:text-[#D4AF37]"
+                >
+                  Logout
+                </button>
+              </>
+            ) : (
+              <>
+                <Link to="/login" className="hover:text-[#D4AF37] transition-colors">Login</Link>
+                <Link
+                  to="/register"
+                  className="rounded border border-[#D4AF37]/60 px-3 py-1.5 text-[#D4AF37] hover:bg-[#D4AF37]/10 transition-colors"
+                >
+                  Register
+                </Link>
+              </>
+            )}
           </nav>
         </div>
       </header>
       <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-12 sm:px-6">{children}</main>
       <footer className="border-t border-[#2A2A2A] py-6 text-center text-xs text-[#8A8A80]">
-        CHESS — Phase 0 Foundation
+        CHESS — Online Multiplayer Chess
       </footer>
     </div>
   );
@@ -40,8 +59,8 @@ function HomePage() {
         Classic strategy, built for modern play.
       </h1>
       <p className="mt-5 text-base text-[#A8A8A0] sm:text-lg">
-        A refined charcoal-and-gold foundation ready for real-time Human vs Human matches,
-        secure authentication, and server-side AI analysis in upcoming phases.
+        Real-time Human vs Human matches with strict server-side AI access controls and
+        private developer-only analysis.
       </p>
       <div className="mt-8 flex flex-wrap justify-center gap-4">
         <Link
@@ -61,14 +80,149 @@ function HomePage() {
   );
 }
 
-function PlaceholderPage({ title, description }: { title: string; description: string }) {
+function LoginPage() {
+  const { login } = useAuth();
+  const navigate = useNavigate();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      await login(email, password);
+      navigate('/dashboard');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Login failed');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
   return (
     <section className="mx-auto max-w-md rounded-lg border border-[#2A2A2A] bg-[#181818] p-8">
-      <h1 className="text-2xl font-semibold text-[#D4AF37]">{title}</h1>
-      <p className="mt-3 text-sm text-[#A8A8A0]">{description}</p>
-      <div className="mt-6 rounded border border-dashed border-[#3A3A3A] bg-[#121212] p-4 text-xs text-[#8A8A80]">
-        Phase 0 UI shell — authentication and backend integration arrive in Phase 1.
+      <h1 className="text-2xl font-semibold text-[#D4AF37]">Login</h1>
+      <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <input
+          type="email"
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="Email"
+          className="w-full rounded border border-[#2A2A2A] bg-[#121212] px-3 py-2 text-sm focus:border-[#D4AF37] focus:outline-none"
+        />
+        <input
+          type="password"
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="Password"
+          className="w-full rounded border border-[#2A2A2A] bg-[#121212] px-3 py-2 text-sm focus:border-[#D4AF37] focus:outline-none"
+        />
+        {error && <p className="text-sm text-red-400">{error}</p>}
+        <button
+          type="submit"
+          disabled={submitting}
+          className="w-full rounded bg-[#D4AF37] py-2 text-sm font-semibold text-[#121212] hover:bg-[#E0BE52] disabled:opacity-50"
+        >
+          {submitting ? 'Signing in...' : 'Sign In'}
+        </button>
+      </form>
+    </section>
+  );
+}
+
+function RegisterPage() {
+  const { register } = useAuth();
+  const navigate = useNavigate();
+  const [displayName, setDisplayName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setSubmitting(true);
+    try {
+      await register(email, password, displayName);
+      navigate('/dashboard');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Registration failed');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <section className="mx-auto max-w-md rounded-lg border border-[#2A2A2A] bg-[#181818] p-8">
+      <h1 className="text-2xl font-semibold text-[#D4AF37]">Register</h1>
+      <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+        <input
+          type="text"
+          required
+          value={displayName}
+          onChange={(e) => setDisplayName(e.target.value)}
+          placeholder="Display Name"
+          className="w-full rounded border border-[#2A2A2A] bg-[#121212] px-3 py-2 text-sm focus:border-[#D4AF37] focus:outline-none"
+        />
+        <input
+          type="email"
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          placeholder="Email"
+          className="w-full rounded border border-[#2A2A2A] bg-[#121212] px-3 py-2 text-sm focus:border-[#D4AF37] focus:outline-none"
+        />
+        <input
+          type="password"
+          required
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          placeholder="Password"
+          className="w-full rounded border border-[#2A2A2A] bg-[#121212] px-3 py-2 text-sm focus:border-[#D4AF37] focus:outline-none"
+        />
+        {error && <p className="text-sm text-red-400">{error}</p>}
+        <button
+          type="submit"
+          disabled={submitting}
+          className="w-full rounded bg-[#D4AF37] py-2 text-sm font-semibold text-[#121212] hover:bg-[#E0BE52] disabled:opacity-50"
+        >
+          {submitting ? 'Creating account...' : 'Create Account'}
+        </button>
+      </form>
+    </section>
+  );
+}
+
+function DashboardPage() {
+  const { user } = useAuth();
+  return (
+    <section className="space-y-6">
+      <div className="rounded-lg border border-[#2A2A2A] bg-[#181818] p-8">
+        <h1 className="text-2xl font-semibold text-[#D4AF37]">Dashboard</h1>
+        {user ? (
+          <p className="mt-3 text-sm text-[#A8A8A0]">
+            Signed in as <span className="text-[#F5F5F0]">{user.email}</span> — Role:{' '}
+            <span className="text-[#D4AF37]">{user.role}</span>
+          </p>
+        ) : (
+          <p className="mt-3 text-sm text-[#A8A8A0]">
+            Sign in to view your matches, ratings, and practice modes.
+          </p>
+        )}
       </div>
+
+      {user?.role === 'Owner' && (
+        <DeveloperAiPanel
+          roomId="demo-room"
+          fen="rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1"
+        />
+      )}
     </section>
   );
 }
@@ -96,33 +250,9 @@ export default function App() {
     <Layout>
       <Routes>
         <Route path="/" element={<HomePage />} />
-        <Route
-          path="/login"
-          element={
-            <PlaceholderPage
-              title="Login"
-              description="Sign in to access your chess rooms and match history."
-            />
-          }
-        />
-        <Route
-          path="/register"
-          element={
-            <PlaceholderPage
-              title="Register"
-              description="Create a new player account to join online matches."
-            />
-          }
-        />
-        <Route
-          path="/dashboard"
-          element={
-            <PlaceholderPage
-              title="Dashboard"
-              description="Your upcoming games, ratings, and practice modes will appear here."
-            />
-          }
-        />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Layout>
