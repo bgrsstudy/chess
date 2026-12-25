@@ -14,7 +14,7 @@ namespace Chess.Infrastructure.Services;
 public sealed class AiAnalysisService : IAiAnalysisService
 {
     private const string NvidiaEndpoint = "https://integrate.api.nvidia.com/v1/chat/completions";
-    private const string DefaultNemotronModel = "nvidia/llama-3.1-nemotron-70b-instruct";
+    private const string DefaultNemotronModel = "moonshotai/kimi-k3.1-pro";
 
     private readonly IConfiguration? _configuration;
     private readonly ILogger<AiAnalysisService>? _logger;
