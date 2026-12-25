@@ -9,14 +9,117 @@ const PIECE_UNICODE: Record<string, string> = {
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
 
-function chooseAutoMove(game: Chess) {
+const PIECE_VALUES: Record<string, number> = {
+  p: 100,
+  n: 320,
+  b: 330,
+  r: 500,
+  q: 900,
+  k: 20000,
+};
+
+function evaluateBoard(game: Chess): number {
+  if (game.isCheckmate()) {
+    return game.turn() === 'w' ? -99999 : 99999;
+  }
+  if (game.isDraw() || game.isStalemate()) return 0;
+
+  let score = 0;
+  const board = game.board();
+  for (let r = 0; r < 8; r++) {
+    for (let c = 0; c < 8; c++) {
+      const piece = board[r][c];
+      if (!piece) continue;
+      let val = PIECE_VALUES[piece.type] ?? 0;
+
+      // Center control bonus
+      const centerDist = Math.abs(3.5 - r) + Math.abs(3.5 - c);
+      if (piece.type === 'p' || piece.type === 'n' || piece.type === 'b') {
+        val += Math.round((4 - centerDist) * 8);
+      }
+
+      // Slight king safety preference (keep king back in opening)
+      if (piece.type === 'k') {
+        const homeRank = piece.color === 'w' ? 7 : 0;
+        if (r !== homeRank) val -= 25;
+      }
+
+      score += piece.color === 'w' ? val : -val;
+    }
+  }
+  return score;
+}
+
+function minimax(
+  game: Chess,
+  depth: number,
+  alpha: number,
+  beta: number,
+  maximizing: boolean,
+): number {
+  if (depth === 0 || game.isGameOver()) {
+    return evaluateBoard(game);
+  }
+
+  const moves = game.moves({ verbose: true });
+  // Order captures first for better alpha-beta pruning
+  moves.sort((a, b) => {
+    const aScore = a.captured ? PIECE_VALUES[a.captured] ?? 0 : 0;
+    const bScore = b.captured ? PIECE_VALUES[b.captured] ?? 0 : 0;
+    return bScore - aScore;
+  });
+
+  if (maximizing) {
+    let maxEval = -Infinity;
+    for (const move of moves) {
+      game.move(move);
+      const evalScore = minimax(game, depth - 1, alpha, beta, false);
+      game.undo();
+      if (evalScore > maxEval) maxEval = evalScore;
+      if (evalScore > alpha) alpha = evalScore;
+      if (beta <= alpha) break;
+    }
+    return maxEval;
+  } else {
+    let minEval = Infinity;
+    for (const move of moves) {
+      game.move(move);
+      const evalScore = minimax(game, depth - 1, alpha, beta, true);
+      game.undo();
+      if (evalScore < minEval) minEval = evalScore;
+      if (evalScore < beta) beta = evalScore;
+      if (beta <= alpha) break;
+    }
+    return minEval;
+  }
+}
+
+function chooseAutoMove(game: Chess, depth = 3) {
   const legal = game.moves({ verbose: true });
   if (legal.length === 0) return null;
 
-  // Prefer captures or checks, otherwise pick a random legal move.
-  const captures = legal.filter((m) => Boolean(m.captured));
-  const pool = captures.length > 0 ? captures : legal;
-  return pool[Math.floor(Math.random() * pool.length)];
+  const isMaximizing = game.turn() === 'w';
+  let bestMove = legal[0];
+  let bestScore = isMaximizing ? -Infinity : Infinity;
+
+  // Order captures first for faster search
+  legal.sort((a, b) => {
+    const aScore = a.captured ? PIECE_VALUES[a.captured] ?? 0 : 0;
+    const bScore = b.captured ? PIECE_VALUES[b.captured] ?? 0 : 0;
+    return bScore - aScore;
+  });
+
+  for (const move of legal) {
+    game.move(move);
+    const score = minimax(game, depth - 1, -Infinity, Infinity, !isMaximizing);
+    game.undo();
+
+    if (isMaximizing ? score > bestScore : score < bestScore) {
+      bestScore = score;
+      bestMove = move;
+    }
+  }
+  return bestMove;
 }
 
 interface ChessBoardProps {
