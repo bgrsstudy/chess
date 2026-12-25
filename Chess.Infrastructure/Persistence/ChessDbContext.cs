@@ -82,7 +82,11 @@ public sealed class ChessDbContext : DbContext, IChessDbContext
             entity.Property(e => e.Mode).HasColumnName("mode").HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(e => e.WhitePlayerId).HasColumnName("white_player_id");
             entity.Property(e => e.BlackPlayerId).HasColumnName("black_player_id");
+            entity.Property(e => e.CurrentTurn).HasColumnName("current_turn").HasMaxLength(1).IsRequired();
             entity.Property(e => e.CurrentFen).HasColumnName("current_fen").HasMaxLength(200).IsRequired();
+            entity.Property(e => e.GameStatus).HasColumnName("game_status").HasMaxLength(32).IsRequired();
+            entity.Property(e => e.MoveHistory).HasColumnName("move_history").IsRequired();
+            entity.Property(e => e.Version).HasColumnName("version").IsConcurrencyToken().IsRequired();
             entity.Property(e => e.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
             entity.Property(e => e.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
             entity.HasIndex(e => e.Code).IsUnique().HasDatabaseName("ix_game_rooms_code");

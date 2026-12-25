@@ -38,6 +38,7 @@ public static class DependencyInjection
         services.AddScoped<IAiPermissionService, AiPermissionService>();
         services.AddScoped<IAiAnalysisService, AiAnalysisService>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<IGameRoomService, GameRoomService>();
 
         return services;
     }
