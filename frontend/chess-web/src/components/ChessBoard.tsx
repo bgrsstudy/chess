@@ -158,7 +158,6 @@ export function ChessBoard({
   onFenChange,
   showAutoControls = false,
   suggestedMove = null,
-  suggestedEval = null,
   flipped = false,
   whiteName = 'White',
   blackName = 'Black',
@@ -367,25 +366,6 @@ export function ChessBoard({
   const renderRanks = flipped ? [...RANKS].reverse() : [...RANKS];
   const renderFiles = flipped ? [...FILES].reverse() : [...FILES];
 
-  const arrowCoords = useMemo(() => {
-    if (!showAutoControls || !suggestedMove || suggestedMove.length < 4) return null;
-    const fFile = suggestedMove[0] as (typeof FILES)[number];
-    const fRank = suggestedMove[1] as (typeof RANKS)[number];
-    const tFile = suggestedMove[2] as (typeof FILES)[number];
-    const tRank = suggestedMove[3] as (typeof RANKS)[number];
-    const fx = renderFiles.indexOf(fFile);
-    const fy = renderRanks.indexOf(fRank);
-    const tx = renderFiles.indexOf(tFile);
-    const ty = renderRanks.indexOf(tRank);
-    if (fx < 0 || fy < 0 || tx < 0 || ty < 0) return null;
-    return {
-      x1: (fx + 0.5) * 12.5,
-      y1: (fy + 0.5) * 12.5,
-      x2: (tx + 0.5) * 12.5,
-      y2: (ty + 0.5) * 12.5,
-    };
-  }, [showAutoControls, suggestedMove, renderFiles, renderRanks]);
-
   return (
     <div
       ref={containerRef}
@@ -501,62 +481,6 @@ export function ChessBoard({
           }
         >
           <div className="relative grid aspect-square grid-cols-8 overflow-hidden rounded-lg border border-[#2C2C30]">
-            {arrowCoords && (
-              <svg
-                viewBox="0 0 100 100"
-                className="pointer-events-none absolute inset-0 z-20 h-full w-full"
-              >
-                <defs>
-                  <marker
-                    id="best-move-arrow"
-                    markerWidth="4"
-                    markerHeight="4"
-                    refX="2.8"
-                    refY="2"
-                    orient="auto"
-                  >
-                    <polygon points="0 0, 4 2, 0 4" fill="#38BDF8" />
-                  </marker>
-                </defs>
-                <line
-                  x1={arrowCoords.x1}
-                  y1={arrowCoords.y1}
-                  x2={arrowCoords.x2}
-                  y2={arrowCoords.y2}
-                  stroke="#38BDF8"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  opacity="0.92"
-                  markerEnd="url(#best-move-arrow)"
-                />
-                {suggestedEval && (
-                  <g
-                    transform={`translate(${(arrowCoords.x1 + arrowCoords.x2) / 2}, ${(arrowCoords.y1 + arrowCoords.y2) / 2})`}
-                  >
-                    <rect
-                      x="-6.5"
-                      y="-2.6"
-                      width="13"
-                      height="5.2"
-                      rx="1.5"
-                      fill="#0F172A"
-                      stroke="#38BDF8"
-                      strokeWidth="0.4"
-                    />
-                    <text
-                      x="0"
-                      y="0.9"
-                      textAnchor="middle"
-                      fontSize="2.7"
-                      fontWeight="bold"
-                      fill="#E0F2FE"
-                    >
-                      {suggestedEval}
-                    </text>
-                  </g>
-                )}
-              </svg>
-            )}
             {renderRanks.map((rank) =>
               renderFiles.map((file) => {
                 const square = `${file}${rank}` as Square;
@@ -605,11 +529,12 @@ export function ChessBoard({
                     )}
                     {cell ? (
                       <span
-                        className={`select-none transition-transform duration-150 group-hover:-translate-y-0.5 group-hover:scale-110 ${
+                        className={`select-none transition-transform duration-150 group-hover:-translate-y-1 group-hover:scale-110 ${
                           cell.color === 'w'
-                            ? 'text-[#FFFDF5] drop-shadow-[0_2px_2px_rgba(0,0,0,0.95)]'
-                            : 'text-[#0B0D10] [text-shadow:0_0_2px_rgba(255,230,150,0.95),0_1px_2px_rgba(255,255,255,0.85)]'
+                            ? 'text-[#FFFDF5] [filter:drop-shadow(0_3px_2px_rgba(0,0,0,0.55))_drop-shadow(0_6px_4px_rgba(0,0,0,0.35))]'
+                            : 'text-[#111317] [filter:drop-shadow(0_3px_2px_rgba(0,0,0,0.65))_drop-shadow(0_6px_4px_rgba(0,0,0,0.4))] [text-shadow:0_0_2px_rgba(255,230,150,0.85),0_1px_1px_rgba(255,255,255,0.65)]'
                         }`}
+                        style={is3D ? { transform: 'translateY(-3px) scale(1.06)' } : undefined}
                       >
                         {PIECE_UNICODE[`${cell.color}${cell.type}`]}
                       </span>
