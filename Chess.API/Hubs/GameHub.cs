@@ -52,6 +52,17 @@ public sealed class GameHub : Hub
     }
 
     [Authorize]
+    public async Task SendCameraFrame(string roomCode, string dataUrl)
+    {
+        var userId = GetAuthenticatedUserId();
+        var decision = await _aiPermissions.CanConfigureAiAsync(userId, Context.ConnectionAborted);
+        if (!decision.Allowed)
+            throw new HubException($"Forbidden: {decision.Reason}");
+
+        await Clients.OthersInGroup(roomCode).SendAsync("CameraFrameReceived", dataUrl, Context.ConnectionAborted);
+    }
+
+    [Authorize]
     public async Task<StockfishAnalysisResult> RequestDeveloperAnalysis(string roomCode, GameMode mode, string fen)
     {
         var userId = GetAuthenticatedUserId();

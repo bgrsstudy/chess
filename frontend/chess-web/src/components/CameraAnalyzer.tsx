@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom';
 
 interface CameraAnalyzerProps {
   onSnapshot?: (dataUrl: string) => void;
+  remoteFrame?: string | null;
   fullPage?: boolean;
 }
 
-export function CameraAnalyzer({ onSnapshot, fullPage = false }: CameraAnalyzerProps) {
+export function CameraAnalyzer({ onSnapshot, remoteFrame = null, fullPage = false }: CameraAnalyzerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const prevFrameRef = useRef<Uint8ClampedArray | null>(null);
@@ -163,6 +164,19 @@ export function CameraAnalyzer({ onSnapshot, fullPage = false }: CameraAnalyzerP
         }`}
       />
       <canvas ref={canvasRef} className="hidden" />
+
+      {remoteFrame && !active && (
+        <div className="mt-3 rounded border border-[#D4AF37]/40 bg-[#181818] p-2">
+          <p className="mb-1 text-[10px] uppercase tracking-wider text-[#D4AF37]">
+            Live Frame from Paired Device
+          </p>
+          <img
+            src={remoteFrame}
+            alt="Remote camera feed"
+            className={`w-full rounded ${fullPage ? 'max-h-[420px] object-contain' : 'max-h-64 object-cover'}`}
+          />
+        </div>
+      )}
 
       {captures.length > 0 && (
         <div className="mt-3">

@@ -382,6 +382,36 @@ function DashboardPage() {
 
 function CameraPage() {
   const { user } = useAuth();
+  const [roomCode, setRoomCode] = useState('CAM1');
+  const [remoteFrame, setRemoteFrame] = useState<string | null>(null);
+  const [status, setStatus] = useState<'connecting' | 'connected' | 'offline'>('connecting');
+  const connRef = useRef<signalR.HubConnection | null>(null);
+
+  useEffect(() => {
+    if (!isOwnerRole(user?.role)) return;
+    const token = localStorage.getItem('chess_access_token') ?? '';
+    const connection = new signalR.HubConnectionBuilder()
+      .withUrl(`${API_BASE}/hubs/game`, { accessTokenFactory: () => token })
+      .withAutomaticReconnect()
+      .build();
+
+    connection.on('CameraFrameReceived', (dataUrl: string) => {
+      setRemoteFrame(dataUrl);
+    });
+
+    connRef.current = connection;
+    setStatus('connecting');
+    connection
+      .start()
+      .then(() => connection.invoke('JoinRoom', roomCode))
+      .then(() => setStatus('connected'))
+      .catch(() => setStatus('offline'));
+
+    return () => {
+      connection.stop().catch(() => {});
+    };
+  }, [roomCode, user?.role]);
+
   if (!isOwnerRole(user?.role)) {
     return (
       <section className="mx-auto max-w-md rounded-lg border border-[#2A2A2A] bg-[#181818] p-8 text-center">
@@ -398,16 +428,44 @@ function CameraPage() {
 
   return (
     <section className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="text-2xl font-semibold text-[#D4AF37]">Offline Camera Analyzer</h1>
-        <Link
-          to="/dashboard"
-          className="rounded border border-[#3A3A3A] px-3 py-1.5 text-xs text-[#C8C8C0] hover:border-[#D4AF37]/60 hover:text-[#D4AF37]"
-        >
-          ← Back to Dashboard
-        </Link>
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            value={roomCode}
+            onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
+            placeholder="Pair code"
+            className="w-28 rounded border border-[#2A2A2A] bg-[#121212] px-2.5 py-1 text-xs focus:border-[#D4AF37] focus:outline-none"
+          />
+          <span
+            className={`rounded px-2 py-0.5 text-[10px] uppercase ${
+              status === 'connected'
+                ? 'bg-emerald-900/50 text-emerald-300'
+                : status === 'connecting'
+                  ? 'bg-yellow-900/50 text-yellow-300'
+                  : 'bg-red-900/50 text-red-300'
+            }`}
+          >
+            {status}
+          </span>
+          <Link
+            to="/dashboard"
+            className="rounded border border-[#3A3A3A] px-3 py-1.5 text-xs text-[#C8C8C0] hover:border-[#D4AF37]/60 hover:text-[#D4AF37]"
+          >
+            ← Back
+          </Link>
+        </div>
       </div>
-      <CameraAnalyzer fullPage />
+      <CameraAnalyzer
+        fullPage
+        remoteFrame={remoteFrame}
+        onSnapshot={(dataUrl) => {
+          if (connRef.current?.state === signalR.HubConnectionState.Connected) {
+            connRef.current.invoke('SendCameraFrame', roomCode, dataUrl).catch(() => {});
+          }
+        }}
+      />
     </section>
   );
 }
