@@ -1,16 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 
 interface CameraAnalyzerProps {
   onSnapshot?: (dataUrl: string) => void;
+  fullPage?: boolean;
 }
 
-export function CameraAnalyzer({ onSnapshot }: CameraAnalyzerProps) {
+export function CameraAnalyzer({ onSnapshot, fullPage = false }: CameraAnalyzerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const prevFrameRef = useRef<Uint8ClampedArray | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+
   const [active, setActive] = useState(false);
+  const [autoCapture, setAutoCapture] = useState(true);
+  const [myColor, setMyColor] = useState<'w' | 'b'>('w');
   const [error, setError] = useState<string | null>(null);
-  const [lastCapture, setLastCapture] = useState<string | null>(null);
+  const [captures, setCaptures] = useState<{ url: string; time: string }[]>([]);
 
   useEffect(() => {
     return () => {
@@ -30,6 +36,7 @@ export function CameraAnalyzer({ onSnapshot }: CameraAnalyzerProps) {
         videoRef.current.srcObject = stream;
         await videoRef.current.play();
       }
+      prevFrameRef.current = null;
       setActive(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to access camera.');
@@ -45,27 +52,67 @@ export function CameraAnalyzer({ onSnapshot }: CameraAnalyzerProps) {
     setActive(false);
   }
 
-  function captureFrame() {
+  function captureFrame(force = false) {
     const video = videoRef.current;
     const canvas = canvasRef.current;
-    if (!video || !canvas) return;
-    canvas.width = video.videoWidth || 640;
-    canvas.height = video.videoHeight || 480;
-    const ctx = canvas.getContext('2d');
+    if (!video || !canvas || video.videoWidth === 0) return;
+
+    canvas.width = 320;
+    canvas.height = 240;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
+
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-    setLastCapture(dataUrl);
+    const frame = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+
+    if (!force && prevFrameRef.current) {
+      let diff = 0;
+      const step = 32; // sample every 8th pixel (RGBA)
+      for (let i = 0; i < frame.length; i += step) {
+        diff += Math.abs(frame[i] - prevFrameRef.current[i]);
+      }
+      const avgDiff = diff / (frame.length / step);
+      if (avgDiff < 12) return; // board hasn't changed enough yet
+    }
+
+    prevFrameRef.current = new Uint8ClampedArray(frame);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+    const time = new Date().toLocaleTimeString();
+    setCaptures((prev) => [{ url: dataUrl, time }, ...prev.slice(0, 5)]);
     onSnapshot?.(dataUrl);
   }
+
+  useEffect(() => {
+    if (!active || !autoCapture) return;
+    const id = window.setInterval(() => captureFrame(false), 2500);
+    return () => window.clearInterval(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, autoCapture]);
 
   return (
     <div className="mt-4 rounded border border-[#2A2A2A] bg-[#121212] p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs font-semibold uppercase tracking-wider text-[#D4AF37]">
-          Offline Board Camera (OWNER)
+          Offline Board Camera — My Side: {myColor === 'w' ? 'White' : 'Black'} (Opponent: {myColor === 'w' ? 'Black' : 'White'})
         </p>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            aria-label="Select my side"
+            value={myColor}
+            onChange={(e) => setMyColor(e.target.value as 'w' | 'b')}
+            className="rounded border border-[#2A2A2A] bg-[#181818] px-2 py-1 text-xs text-[#F5F5F0] focus:border-[#D4AF37] focus:outline-none"
+          >
+            <option value="w">My side: White</option>
+            <option value="b">My side: Black</option>
+          </select>
+          {!fullPage && (
+            <Link
+              to="/camera"
+              className="rounded border border-[#D4AF37]/60 px-3 py-1 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10"
+            >
+              Open Full Camera Page →
+            </Link>
+          )}
           {!active ? (
             <button
               type="button"
@@ -78,10 +125,10 @@ export function CameraAnalyzer({ onSnapshot }: CameraAnalyzerProps) {
             <>
               <button
                 type="button"
-                onClick={captureFrame}
+                onClick={() => captureFrame(true)}
                 className="rounded border border-[#D4AF37]/60 px-3 py-1 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10"
               >
-                Capture Frame
+                Capture Now
               </button>
               <button
                 type="button"
@@ -95,20 +142,42 @@ export function CameraAnalyzer({ onSnapshot }: CameraAnalyzerProps) {
         </div>
       </div>
 
+      <label className="mb-3 flex cursor-pointer items-center gap-2 text-xs text-[#C8C8C0]">
+        <input
+          type="checkbox"
+          checked={autoCapture}
+          onChange={(e) => setAutoCapture(e.target.checked)}
+          className="accent-[#D4AF37]"
+        />
+        Auto-capture whenever the board changes
+      </label>
+
       {error && <p className="mb-2 text-xs text-red-400">{error}</p>}
 
       <video
         ref={videoRef}
         playsInline
         muted
-        className={`w-full rounded border border-[#2A2A2A] bg-black ${active ? 'block max-h-64 object-cover' : 'hidden'}`}
+        className={`w-full rounded border border-[#2A2A2A] bg-black ${
+          active ? (fullPage ? 'block max-h-[420px] object-contain' : 'block max-h-64 object-cover') : 'hidden'
+        }`}
       />
       <canvas ref={canvasRef} className="hidden" />
 
-      {lastCapture && (
-        <p className="mt-2 text-[11px] text-[#A8A8A0]">
-          Frame captured — ready for board analysis.
-        </p>
+      {captures.length > 0 && (
+        <div className="mt-3">
+          <p className="mb-2 text-[11px] uppercase tracking-wider text-[#A8A8A0]">
+            Captured Board Steps ({captures.length})
+          </p>
+          <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+            {captures.map((cap, idx) => (
+              <div key={idx} className="overflow-hidden rounded border border-[#2A2A2A] bg-[#181818]">
+                <img src={cap.url} alt={`Capture ${cap.time}`} className="h-14 w-full object-cover" />
+                <p className="truncate px-1 py-0.5 text-center text-[9px] text-[#A8A8A0]">{cap.time}</p>
+              </div>
+            ))}
+          </div>
+        </div>
       )}
     </div>
   );

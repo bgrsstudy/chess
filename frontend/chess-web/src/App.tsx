@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, Route, Routes, useNavigate } from 'react-router-dom';
 import * as signalR from '@microsoft/signalr';
+import { CameraAnalyzer } from './components/CameraAnalyzer';
 import { ChessBoard } from './components/ChessBoard';
 import { DeveloperAiPanel } from './components/DeveloperAiPanel';
 import { formatRole, isOwnerRole } from './lib/api';
@@ -379,6 +380,38 @@ function DashboardPage() {
   );
 }
 
+function CameraPage() {
+  const { user } = useAuth();
+  if (!isOwnerRole(user?.role)) {
+    return (
+      <section className="mx-auto max-w-md rounded-lg border border-[#2A2A2A] bg-[#181818] p-8 text-center">
+        <h1 className="text-xl font-semibold text-[#D4AF37]">OWNER Only</h1>
+        <p className="mt-2 text-sm text-[#A8A8A0]">
+          Camera board analysis is restricted to the authenticated Owner account.
+        </p>
+        <Link to="/dashboard" className="mt-4 inline-block text-sm text-[#D4AF37] underline">
+          Back to Dashboard
+        </Link>
+      </section>
+    );
+  }
+
+  return (
+    <section className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-semibold text-[#D4AF37]">Offline Camera Analyzer</h1>
+        <Link
+          to="/dashboard"
+          className="rounded border border-[#3A3A3A] px-3 py-1.5 text-xs text-[#C8C8C0] hover:border-[#D4AF37]/60 hover:text-[#D4AF37]"
+        >
+          ← Back to Dashboard
+        </Link>
+      </div>
+      <CameraAnalyzer fullPage />
+    </section>
+  );
+}
+
 function NotFoundPage() {
   return (
     <section className="mx-auto max-w-md py-16 text-center">
@@ -405,6 +438,7 @@ export default function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/camera" element={<CameraPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Layout>
