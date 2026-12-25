@@ -59,7 +59,7 @@ public sealed class ApiFoundationTests : IClassFixture<WebApplicationFactory<Pro
 
         var json = await response.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Chess.API", json.GetProperty("name").GetString());
-        Assert.Equal(0, json.GetProperty("phase").GetInt32());
+        Assert.Equal(1, json.GetProperty("phase").GetInt32());
         Assert.Equal("Development", json.GetProperty("environment").GetString());
     }
 

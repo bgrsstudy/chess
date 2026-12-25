@@ -1,9 +1,14 @@
+using System.Security.Claims;
+using System.Text;
 using Chess.API.Hubs;
 using Chess.API.Middleware;
 using Chess.Application;
 using Chess.Application.Common.Interfaces;
 using Chess.Application.Common.Options;
+using Chess.Domain.Enums;
 using Chess.Infrastructure;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,6 +18,9 @@ builder.Services
     .Bind(builder.Configuration.GetSection(CorsOptions.SectionName))
     .ValidateDataAnnotations()
     .ValidateOnStart();
+
+builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
+builder.Services.Configure<OwnerSetupOptions>(builder.Configuration.GetSection(OwnerSetupOptions.SectionName));
 
 var corsOptions = builder.Configuration
     .GetSection(CorsOptions.SectionName)
@@ -32,11 +40,35 @@ builder.Services.AddCors(options =>
     });
 });
 
+// JWT Authentication
+var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
+var signingKey = string.IsNullOrWhiteSpace(jwtOptions.SigningKey)
+    ? "development-only-placeholder-key-change-in-production-32bytes"
+    : jwtOptions.SigningKey;
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer(options =>
+    {
+        options.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidateAudience = true,
+            ValidateLifetime = true,
+            ValidateIssuerSigningKey = true,
+            ValidIssuer = jwtOptions.Issuer,
+            ValidAudience = jwtOptions.Audience,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey))
+        };
+    });
+
+builder.Services.AddAuthorization();
+
 // Clean Architecture DI
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 
-// SignalR placeholder for future multiplayer features
+// SignalR
 builder.Services.AddSignalR();
 
 // OpenAPI / Swagger
@@ -69,6 +101,14 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors("FrontendPolicy");
+app.UseAuthentication();
+app.UseAuthorization();
+
+static Guid? GetUserId(ClaimsPrincipal user)
+{
+    var raw = user.FindFirstValue(ClaimTypes.NameIdentifier) ?? user.FindFirstValue("sub");
+    return Guid.TryParse(raw, out var id) ? id : null;
+}
 
 // Health endpoint distinguishing application health from database health
 app.MapGet("/health", async (IDatabaseHealthService dbHealth, CancellationToken ct) =>
@@ -98,15 +138,94 @@ app.MapGet("/api/info", (IHostEnvironment env) => Results.Ok(new
 {
     name = "Chess.API",
     version = "0.1.0",
-    phase = 0,
+    phase = 1,
     environment = env.EnvironmentName,
     timestamp = DateTimeOffset.UtcNow
 }))
 .WithName("GetApiInfo");
 
-// Future SignalR endpoint placeholder
+// Phase 1 Authentication endpoints
+app.MapPost("/api/auth/register", async (RegisterRequest request, IAuthService auth, CancellationToken ct) =>
+{
+    var result = await auth.RegisterAsync(request.Email, request.Password, request.DisplayName, ct);
+    return result.Succeeded
+        ? Results.Ok(new { token = result.AccessToken, user = result.User })
+        : Results.BadRequest(new { error = result.Error });
+});
+
+app.MapPost("/api/auth/login", async (LoginRequest request, IAuthService auth, CancellationToken ct) =>
+{
+    var result = await auth.LoginAsync(request.Email, request.Password, ct);
+    return result.Succeeded
+        ? Results.Ok(new { token = result.AccessToken, user = result.User })
+        : Results.Unauthorized();
+});
+
+app.MapGet("/api/auth/me", async (ClaimsPrincipal user, IAuthService auth, CancellationToken ct) =>
+{
+    var userId = GetUserId(user);
+    if (userId is null) return Results.Unauthorized();
+    var profile = await auth.GetUserByIdAsync(userId.Value, ct);
+    return profile is null ? Results.Unauthorized() : Results.Ok(profile);
+}).RequireAuthorization();
+
+app.MapPost("/api/users/{id:guid}/role", async (
+    Guid id,
+    ChangeRoleRequest request,
+    ClaimsPrincipal user,
+    IAuthService auth,
+    CancellationToken ct) =>
+{
+    var actorId = GetUserId(user);
+    if (actorId is null) return Results.Unauthorized();
+    var (succeeded, error) = await auth.ChangeRoleAsync(actorId.Value, id, request.Role, ct);
+    return succeeded ? Results.Ok(new { updated = true }) : Results.Json(new { error }, statusCode: StatusCodes.Status403Forbidden);
+}).RequireAuthorization();
+
+// Permission-enforced AI analysis endpoints
+app.MapPost("/api/games/{roomId}/ai/analyze", async (
+    string roomId,
+    AnalyzeRequest request,
+    ClaimsPrincipal user,
+    IAiPermissionService permissions,
+    IAiAnalysisService ai,
+    CancellationToken ct) =>
+{
+    var userId = GetUserId(user);
+    var decision = await permissions.CanAnalyzeInGameAsync(userId, request.Mode, ct);
+    if (!decision.Allowed)
+        return Results.Json(new { error = decision.Reason }, statusCode: StatusCodes.Status403Forbidden);
+
+    var analysis = await ai.AnalyzePositionAsync(request.Fen, ct);
+    return Results.Ok(analysis);
+}).RequireAuthorization();
+
+app.MapPost("/api/games/{roomId}/ai/explain", async (
+    string roomId,
+    ExplainRequest request,
+    ClaimsPrincipal user,
+    IAiPermissionService permissions,
+    IAiAnalysisService ai,
+    CancellationToken ct) =>
+{
+    var userId = GetUserId(user);
+    var decision = await permissions.CanExplainWithNemotronAsync(userId, request.Mode, ct);
+    if (!decision.Allowed)
+        return Results.Json(new { error = decision.Reason }, statusCode: StatusCodes.Status403Forbidden);
+
+    var explanation = await ai.ExplainPositionAsync(request.Fen, request.Question, ct);
+    return Results.Ok(explanation);
+}).RequireAuthorization();
+
+// SignalR hub
 app.MapHub<GameHub>("/hubs/game");
 
 app.Run();
+
+public sealed record RegisterRequest(string Email, string Password, string DisplayName);
+public sealed record LoginRequest(string Email, string Password);
+public sealed record ChangeRoleRequest(UserRole Role);
+public sealed record AnalyzeRequest(GameMode Mode, string Fen);
+public sealed record ExplainRequest(GameMode Mode, string Fen, string? Question);
 
 public partial class Program;

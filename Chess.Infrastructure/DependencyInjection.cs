@@ -37,6 +37,7 @@ public static class DependencyInjection
         services.AddScoped<IDatabaseHealthService, DatabaseHealthService>();
         services.AddScoped<IAiPermissionService, AiPermissionService>();
         services.AddScoped<IAiAnalysisService, AiAnalysisService>();
+        services.AddScoped<IAuthService, AuthService>();
 
         return services;
     }
