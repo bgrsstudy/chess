@@ -484,7 +484,7 @@ export function ChessBoard({
 
       <div className="mb-2 flex min-h-[28px] flex-wrap items-center gap-1 rounded border border-[#2A2A2A] bg-[#121212] px-2.5 py-1 text-xs text-[#C8C8C0]">
         <span className="mr-1 text-[10px] uppercase tracking-wider text-[#D4AF37]">
-          Captured ({capturedBlack.length}):
+          Black Lost ({capturedBlack.length}):
         </span>
         {capturedBlack.map((p, i) => (
           <span key={i} className="text-base leading-none">{p}</span>
