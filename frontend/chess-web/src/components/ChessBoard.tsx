@@ -174,6 +174,9 @@ export function ChessBoard({
   const [fenHistory, setFenHistory] = useState<string[]>([]);
   const [selected, setSelected] = useState<Square | null>(null);
   const [lastMove, setLastMove] = useState<{ from: Square; to: Square } | null>(null);
+  const [capturedWhite, setCapturedWhite] = useState<string[]>([]);
+  const [capturedBlack, setCapturedBlack] = useState<string[]>([]);
+  const [capturePopup, setCapturePopup] = useState<string | null>(null);
   const [autoWhite, setAutoWhite] = useState(false);
   const [autoBlack, setAutoBlack] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
@@ -217,6 +220,13 @@ export function ChessBoard({
     const next = new Chess(prevFen);
     const move = next.move({ from, to, promotion: 'q' });
     if (!move) return false;
+    if (move.captured) {
+      const symbol = PIECE_UNICODE[`${move.color === 'w' ? 'b' : 'w'}${move.captured}`];
+      if (move.color === 'w') setCapturedBlack((prev) => [...prev, symbol]);
+      else setCapturedWhite((prev) => [...prev, symbol]);
+      setCapturePopup(`Captured ${symbol}!`);
+      window.setTimeout(() => setCapturePopup(null), 1600);
+    }
     gameRef.current = next;
     const nextFen = next.fen();
     setFenHistory((prev) => [...prev, prevFen]);
@@ -296,6 +306,9 @@ export function ChessBoard({
     gameRef.current = new Chess();
     const freshFen = gameRef.current.fen();
     setFenHistory([]);
+    setCapturedWhite([]);
+    setCapturedBlack([]);
+    setCapturePopup(null);
     saveFen(roomId, freshFen);
     setFen(freshFen);
     setLastMove(null);
@@ -362,6 +375,23 @@ export function ChessBoard({
             />
             Auto-move Black (OWNER)
           </label>
+        </div>
+      )}
+
+      {capturePopup && (
+        <div className="mb-2 rounded border border-red-400/60 bg-red-900/40 px-3 py-1 text-center text-xs font-semibold text-red-200">
+          {capturePopup}
+        </div>
+      )}
+
+      {capturedBlack.length > 0 && (
+        <div className="mb-2 flex flex-wrap items-center gap-1 rounded border border-[#2A2A2A] bg-[#121212] px-2.5 py-1 text-xs text-[#C8C8C0]">
+          <span className="mr-1 text-[10px] uppercase tracking-wider text-[#D4AF37]">
+            Captured ({capturedBlack.length}):
+          </span>
+          {capturedBlack.map((p, i) => (
+            <span key={i} className="text-base leading-none">{p}</span>
+          ))}
         </div>
       )}
 
@@ -443,6 +473,17 @@ export function ChessBoard({
       </div>
 
       {lastError && <p className="mt-3 text-xs text-red-400">{lastError}</p>}
+
+      {capturedWhite.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-1 rounded border border-[#2A2A2A] bg-[#121212] px-2.5 py-1 text-xs text-[#C8C8C0]">
+          <span className="mr-1 text-[10px] uppercase tracking-wider text-[#A8A8A0]">
+            White Lost ({capturedWhite.length}):
+          </span>
+          {capturedWhite.map((p, i) => (
+            <span key={i} className="text-base leading-none">{p}</span>
+          ))}
+        </div>
+      )}
 
       {history.length > 0 && (
         <p className="mt-4 max-h-20 overflow-y-auto text-xs text-[#A8A8A0]">
