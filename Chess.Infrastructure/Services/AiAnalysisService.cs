@@ -74,10 +74,16 @@ public sealed class AiAnalysisService : IAiAnalysisService
             }
         };
 
+        var depth = int.TryParse(
+            _configuration?["Ai:StockfishDepth"] ?? Environment.GetEnvironmentVariable("STOCKFISH_DEPTH"),
+            out var parsedDepth) && parsedDepth is >= 1 and <= 24
+            ? parsedDepth
+            : 16;
+
         process.Start();
         await process.StandardInput.WriteLineAsync("uci");
         await process.StandardInput.WriteLineAsync($"position fen {fen}");
-        await process.StandardInput.WriteLineAsync("go depth 12");
+        await process.StandardInput.WriteLineAsync($"go depth {depth}");
         await process.StandardInput.FlushAsync(ct);
 
         string bestMove = "e2e4";
@@ -130,7 +136,7 @@ public sealed class AiAnalysisService : IAiAnalysisService
             BestMove: bestMove,
             AlternativeMoves: alternatives.Length > 0 ? alternatives : [],
             Evaluation: eval,
-            TacticalSummary: $"Stockfish depth 12 evaluation: {eval}. Principal line: {string.Join(" ", pvMoves)}.");
+            TacticalSummary: $"Stockfish depth {depth} evaluation: {eval}. Principal line: {string.Join(" ", pvMoves)}.");
     }
 
     public async Task<NemotronExplanationResult> ExplainPositionAsync(
