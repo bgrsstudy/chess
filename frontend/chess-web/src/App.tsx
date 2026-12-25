@@ -223,6 +223,7 @@ function DashboardPage() {
   const [externalFen, setExternalFen] = useState<string | null>(null);
   const [roomId, setRoomId] = useState('demo-room');
   const [joinCode, setJoinCode] = useState('');
+  const [playerColor, setPlayerColor] = useState<'w' | 'b'>('w');
   const [suggestedMove, setSuggestedMove] = useState<string | null>(null);
   const [roomStatus, setRoomStatus] = useState<'connecting' | 'connected' | 'offline'>('connecting');
   const connectionRef = useRef<signalR.HubConnection | null>(null);
@@ -302,6 +303,15 @@ function DashboardPage() {
           >
             {roomStatus}
           </span>
+          <select
+            aria-label="Choose your color"
+            value={playerColor}
+            onChange={(e) => setPlayerColor(e.target.value as 'w' | 'b')}
+            className="rounded border border-[#2A2A2A] bg-[#121212] px-2 py-1.5 text-xs text-[#F5F5F0] focus:border-[#D4AF37] focus:outline-none"
+          >
+            <option value="w">White</option>
+            <option value="b">Black</option>
+          </select>
           <input
             type="text"
             value={joinCode}
@@ -330,6 +340,7 @@ function DashboardPage() {
           key={roomId}
           roomId={roomId}
           externalFen={externalFen}
+          flipped={playerColor === 'b'}
           onFenChange={(nextFen) => {
             setFen(nextFen);
             setSuggestedMove(null);

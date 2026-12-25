@@ -128,6 +128,7 @@ interface ChessBoardProps {
   onFenChange?: (fen: string) => void;
   showAutoControls?: boolean;
   suggestedMove?: string | null;
+  flipped?: boolean;
 }
 
 function loadSavedFen(roomId: string): string | null {
@@ -154,6 +155,7 @@ export function ChessBoard({
   onFenChange,
   showAutoControls = false,
   suggestedMove = null,
+  flipped = false,
 }: ChessBoardProps) {
   const gameRef = useRef(
     (() => {
@@ -348,11 +350,13 @@ export function ChessBoard({
           }
         >
           <div className="grid aspect-square grid-cols-8 overflow-hidden rounded-lg border border-[#2C2C30]">
-            {RANKS.map((rank, r) =>
-              FILES.map((file, c) => {
+            {(flipped ? [...RANKS].reverse() : RANKS).map((rank) =>
+              (flipped ? [...FILES].reverse() : FILES).map((file) => {
                 const square = `${file}${rank}` as Square;
-                const cell = board[r][c];
-                const isLight = (r + c) % 2 === 0;
+                const rIdx = RANKS.indexOf(rank);
+                const cIdx = FILES.indexOf(file);
+                const cell = board[rIdx][cIdx];
+                const isLight = (rIdx + cIdx) % 2 === 0;
                 const isSelected = selected === square;
                 const isLegal = legalTargets.has(square);
                 const isCapture = isLegal && Boolean(cell);
@@ -381,12 +385,12 @@ export function ChessBoard({
                                 : 'bg-[#6E7A8C] hover:bg-[#7B889B]'
                     }`}
                   >
-                    {c === 0 && (
+                    {file === (flipped ? 'h' : 'a') && (
                       <span className={`pointer-events-none absolute left-1 top-0.5 text-[9px] font-semibold leading-none ${isLight ? 'text-[#4B515C]' : 'text-[#9BA1AE]'}`}>
                         {rank}
                       </span>
                     )}
-                    {r === 7 && (
+                    {rank === (flipped ? '8' : '1') && (
                       <span className={`pointer-events-none absolute bottom-0.5 right-1 text-[9px] font-semibold leading-none ${isLight ? 'text-[#4B515C]' : 'text-[#9BA1AE]'}`}>
                         {file}
                       </span>
