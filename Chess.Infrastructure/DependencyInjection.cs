@@ -35,6 +35,8 @@ public static class DependencyInjection
 
         services.AddScoped<IChessDbContext>(provider => provider.GetRequiredService<ChessDbContext>());
         services.AddScoped<IDatabaseHealthService, DatabaseHealthService>();
+        services.AddScoped<IAiPermissionService, AiPermissionService>();
+        services.AddScoped<IAiAnalysisService, AiAnalysisService>();
 
         return services;
     }

@@ -11,6 +11,8 @@ public sealed class ChessDbContext : DbContext, IChessDbContext
     }
 
     public DbSet<SystemHealthRecord> SystemHealthRecords => Set<SystemHealthRecord>();
+    public DbSet<User> Users => Set<User>();
+    public DbSet<GameRoom> GameRooms => Set<GameRoom>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -52,6 +54,38 @@ public sealed class ChessDbContext : DbContext, IChessDbContext
 
             entity.HasIndex(e => e.CheckedAtUtc)
                 .HasDatabaseName("ix_system_health_records_checked_at_utc");
+        });
+
+        modelBuilder.Entity<User>(entity =>
+        {
+            entity.ToTable("users");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+            entity.Property(e => e.Email).HasColumnName("email").HasMaxLength(256).IsRequired();
+            entity.Property(e => e.NormalizedEmail).HasColumnName("normalized_email").HasMaxLength(256).IsRequired();
+            entity.Property(e => e.DisplayName).HasColumnName("display_name").HasMaxLength(100).IsRequired();
+            entity.Property(e => e.PasswordHash).HasColumnName("password_hash").IsRequired();
+            entity.Property(e => e.Role).HasColumnName("role").HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(e => e.IsEmailVerified).HasColumnName("is_email_verified").IsRequired();
+            entity.Property(e => e.IsActive).HasColumnName("is_active").IsRequired();
+            entity.Property(e => e.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
+            entity.Property(e => e.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
+            entity.HasIndex(e => e.NormalizedEmail).IsUnique().HasDatabaseName("ix_users_normalized_email");
+        });
+
+        modelBuilder.Entity<GameRoom>(entity =>
+        {
+            entity.ToTable("game_rooms");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+            entity.Property(e => e.Code).HasColumnName("code").HasMaxLength(32).IsRequired();
+            entity.Property(e => e.Mode).HasColumnName("mode").HasConversion<string>().HasMaxLength(32).IsRequired();
+            entity.Property(e => e.WhitePlayerId).HasColumnName("white_player_id");
+            entity.Property(e => e.BlackPlayerId).HasColumnName("black_player_id");
+            entity.Property(e => e.CurrentFen).HasColumnName("current_fen").HasMaxLength(200).IsRequired();
+            entity.Property(e => e.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
+            entity.Property(e => e.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
+            entity.HasIndex(e => e.Code).IsUnique().HasDatabaseName("ix_game_rooms_code");
         });
     }
 }
