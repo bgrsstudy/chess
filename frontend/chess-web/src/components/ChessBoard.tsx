@@ -159,7 +159,7 @@ function playMoveSound(color: 'w' | 'b', isCapture: boolean) {
   try {
     const audio = new Audio('/sounds/move.mp3');
     audio.volume = isCapture ? 1.0 : 0.85;
-    audio.playbackRate = color === 'w' ? 1.12 : 0.8;
+    audio.playbackRate = color === 'w' ? 1.35 : 0.65;
     audio.play().catch(() => {});
   } catch {
     // ignore if browser blocks autoplay audio
