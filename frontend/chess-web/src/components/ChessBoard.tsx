@@ -474,12 +474,12 @@ export function ChessBoard({
         </div>
       )}
 
-      <div className="mb-2 flex min-h-[28px] flex-wrap items-center gap-1 rounded border border-[#2A2A2A] bg-[#121212] px-2.5 py-1 text-xs text-[#C8C8C0]">
-        <span className="mr-1 text-[10px] uppercase tracking-wider text-[#D4AF37]">
+      <div className="mb-2 flex min-h-[42px] flex-wrap items-center gap-2 rounded-lg border-2 border-[#D4AF37]/60 bg-[#1A1812] px-3 py-2 text-sm text-[#F5F5F0] shadow-[0_0_12px_rgba(212,175,55,0.18)]">
+        <span className="mr-1 text-xs font-bold uppercase tracking-wider text-[#D4AF37]">
           Black Lost ({capturedBlack.length}):
         </span>
         {capturedBlack.map((p, i) => (
-          <span key={i} className="text-base leading-none">{p}</span>
+          <span key={i} className="text-2xl leading-none">{p}</span>
         ))}
       </div>
 
@@ -582,12 +582,12 @@ export function ChessBoard({
 
       {lastError && <p className="mt-3 text-xs text-red-400">{lastError}</p>}
 
-      <div className="mt-2 flex min-h-[28px] flex-wrap items-center gap-1 rounded border border-[#2A2A2A] bg-[#121212] px-2.5 py-1 text-xs text-[#C8C8C0]">
-        <span className="mr-1 text-[10px] uppercase tracking-wider text-[#A8A8A0]">
+      <div className="mt-2 flex min-h-[42px] flex-wrap items-center gap-2 rounded-lg border-2 border-slate-400/50 bg-[#14171D] px-3 py-2 text-sm text-[#F5F5F0] shadow-[0_0_12px_rgba(148,163,184,0.15)]">
+        <span className="mr-1 text-xs font-bold uppercase tracking-wider text-slate-200">
           White Lost ({capturedWhite.length}):
         </span>
         {capturedWhite.map((p, i) => (
-          <span key={i} className="text-base leading-none">{p}</span>
+          <span key={i} className="text-2xl leading-none">{p}</span>
         ))}
       </div>
 
