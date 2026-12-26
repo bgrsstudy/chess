@@ -327,12 +327,23 @@ export function ChessBoard({
 
   function handleUndo() {
     if (fenHistory.length === 0) return;
+    const currentFen = gameRef.current.fen();
     const prevFen = fenHistory[fenHistory.length - 1];
+    try {
+      const prevGame = new Chess(prevFen);
+      const matched = prevGame.moves({ verbose: true }).find((m) => {
+        const test = new Chess(prevFen);
+        test.move(m);
+        return test.fen() === currentFen;
+      });
+      setLastMove(matched ? { from: matched.to, to: matched.from } : null);
+    } catch {
+      setLastMove(null);
+    }
     setFenHistory((prev) => prev.slice(0, -1));
     gameRef.current = new Chess(prevFen);
     saveFen(roomId, prevFen);
     setFen(prevFen);
-    setLastMove(null);
     setSelected(null);
     setLastError(null);
     onFenChange?.(prevFen);
