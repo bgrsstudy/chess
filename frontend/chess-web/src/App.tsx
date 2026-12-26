@@ -470,6 +470,7 @@ function DashboardPage() {
             }
           }}
           showAutoControls={isOwner}
+          playVsAi={gameMode === 'ai'}
           suggestedMove={isOwner ? suggestedMove : null}
           suggestedEval={isOwner ? suggestedEval : null}
         />

@@ -128,6 +128,7 @@ interface ChessBoardProps {
   externalFen?: string | null;
   onFenChange?: (fen: string) => void;
   showAutoControls?: boolean;
+  playVsAi?: boolean;
   suggestedMove?: string | null;
   suggestedEval?: string | null;
   flipped?: boolean;
@@ -159,6 +160,7 @@ export function ChessBoard({
   externalFen = null,
   onFenChange,
   showAutoControls = false,
+  playVsAi = false,
   suggestedMove = null,
   flipped = false,
   lockedColor = null,
@@ -278,8 +280,9 @@ export function ChessBoard({
   }
 
   useEffect(() => {
-    if (isOver || !showAutoControls) return;
-    const shouldAutoMove = (turn === 'w' && autoWhite) || (turn === 'b' && autoBlack);
+    if (isOver) return;
+    const isAiTurn = playVsAi && turn === 'b';
+    const shouldAutoMove = isAiTurn || (showAutoControls && ((turn === 'w' && autoWhite) || (turn === 'b' && autoBlack)));
     if (!shouldAutoMove) return;
 
     const timer = window.setTimeout(() => {
@@ -291,7 +294,7 @@ export function ChessBoard({
 
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fen, turn, autoWhite, autoBlack, isOver, showAutoControls]);
+  }, [fen, turn, autoWhite, autoBlack, isOver, showAutoControls, playVsAi]);
 
   function handleSquareClick(square: Square) {
     if (isOver) return;
