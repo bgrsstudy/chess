@@ -155,29 +155,46 @@ function saveFen(roomId: string, fen: string): void {
   }
 }
 
+function playWoodKnock(ctx: AudioContext, delay: number, freq: number, volume: number) {
+  const start = ctx.currentTime + delay;
+  const duration = 0.06;
+  const bufferSize = Math.floor(ctx.sampleRate * duration);
+  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) {
+    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.012));
+  }
+
+  const noise = ctx.createBufferSource();
+  noise.buffer = buffer;
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'bandpass';
+  filter.frequency.setValueAtTime(freq, start);
+  filter.Q.setValueAtTime(2.8, start);
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(volume, start);
+  gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
+
+  noise.connect(filter);
+  filter.connect(gain);
+  gain.connect(ctx.destination);
+  noise.start(start);
+  noise.stop(start + duration);
+}
+
 function playMoveSound(color: 'w' | 'b', isCapture: boolean) {
   try {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = isCapture ? 'triangle' : 'sine';
-
-    const now = ctx.currentTime;
-    const startFreq = color === 'w' ? (isCapture ? 760 : 680) : (isCapture ? 420 : 340);
-    const endFreq = color === 'w' ? 280 : 140;
-
-    osc.frequency.setValueAtTime(startFreq, now);
-    osc.frequency.exponentialRampToValueAtTime(endFreq, now + (isCapture ? 0.12 : 0.08));
-
-    gain.gain.setValueAtTime(isCapture ? 0.28 : 0.18, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + (isCapture ? 0.14 : 0.09));
-
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.15);
+    if (isCapture) {
+      playWoodKnock(ctx, 0, color === 'w' ? 1400 : 750, 0.55);
+      playWoodKnock(ctx, 0.055, color === 'w' ? 900 : 480, 0.45);
+    } else {
+      playWoodKnock(ctx, 0, color === 'w' ? 1200 : 580, 0.45);
+    }
   } catch {
     // ignore if browser blocks autoplay audio
   }
