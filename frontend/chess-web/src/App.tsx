@@ -227,7 +227,6 @@ function DashboardPage() {
   const [gameMode, setGameMode] = useState<'ai' | 'friend' | 'random'>('friend');
   const [aiDifficulty, setAiDifficulty] = useState<'easy' | 'medium' | 'high' | 'insane'>('medium');
   const [playerColor, setPlayerColor] = useState<'w' | 'b'>('w');
-  const [isCreator, setIsCreator] = useState(false);
   const [strategyLog, setStrategyLog] = useState<{ moveNo: number; mode: string; difficulty: string; fen: string }[]>([]);
   const [suggestedMove, setSuggestedMove] = useState<string | null>(null);
   const [suggestedEval, setSuggestedEval] = useState<string | null>(null);
@@ -246,21 +245,12 @@ function DashboardPage() {
       setSuggestedMove(null);
     });
 
-    connection.on('ColorAssigned', (assigned: string) => {
-      if (assigned === 'w' || assigned === 'b') {
-        setPlayerColor(assigned);
-      }
-    });
-
-    connection.on('MatchFound', (matchCode: string, assigned: string) => {
+    connection.on('MatchFound', (matchCode: string) => {
       setGameMode('random');
       setRoomId(matchCode);
       setJoinCode(matchCode);
       setExternalFen(null);
       setSuggestedMove(null);
-      if (assigned === 'w' || assigned === 'b') {
-        setPlayerColor(assigned);
-      }
       setRoomStatus('connected');
     });
 
@@ -269,13 +259,8 @@ function DashboardPage() {
 
     connection
       .start()
-      .then(() => connection.invoke<string>('JoinRoomWithColor', roomId, playerColor, isCreator))
-      .then((assigned) => {
-        if (assigned === 'w' || assigned === 'b') {
-          setPlayerColor(assigned);
-        }
-        setRoomStatus('connected');
-      })
+      .then(() => connection.invoke('JoinRoom', roomId))
+      .then(() => setRoomStatus('connected'))
       .catch(() => setRoomStatus('offline'));
 
     return () => {
@@ -288,7 +273,6 @@ function DashboardPage() {
     e.preventDefault();
     const cleaned = joinCode.trim().toUpperCase();
     if (!cleaned) return;
-    setIsCreator(false);
     setExternalFen(null);
     setRoomId(cleaned);
     setSuggestedMove(null);
@@ -296,7 +280,6 @@ function DashboardPage() {
 
   function handleCreateRoom() {
     const code = Math.random().toString(36).slice(2, 8).toUpperCase();
-    setIsCreator(true);
     setExternalFen(null);
     setRoomId(code);
     setJoinCode(code);
@@ -305,7 +288,6 @@ function DashboardPage() {
 
   function handleJoinRandom() {
     setGameMode('random');
-    setIsCreator(false);
     setExternalFen(null);
     setSuggestedMove(null);
     if (connectionRef.current?.state === signalR.HubConnectionState.Connected) {
@@ -419,9 +401,8 @@ function DashboardPage() {
           <select
             aria-label="Choose your color"
             value={playerColor}
-            disabled={!isCreator && roomStatus === 'connected'}
             onChange={(e) => setPlayerColor(e.target.value as 'w' | 'b')}
-            className="rounded border border-[#2A2A2A] bg-[#121212] px-2 py-1.5 text-xs text-[#F5F5F0] focus:border-[#D4AF37] focus:outline-none disabled:opacity-50"
+            className="rounded border border-[#2A2A2A] bg-[#121212] px-2 py-1.5 text-xs text-[#F5F5F0] focus:border-[#D4AF37] focus:outline-none"
           >
             <option value="w">White</option>
             <option value="b">Black</option>
