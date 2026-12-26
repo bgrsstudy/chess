@@ -137,19 +137,33 @@ interface ChessBoardProps {
   blackName?: string;
 }
 
-function loadSavedFen(roomId: string): string | null {
-  try {
-    if (typeof localStorage === 'undefined' || typeof localStorage.getItem !== 'function') return null;
-    return localStorage.getItem(`chess_room_fen_${roomId}`);
-  } catch {
-    return null;
-  }
+// Copy a game WITH its move history (a FEN-only copy loses it)
+function cloneGame(source: Chess): Chess {
+  const copy = new Chess();
+  copy.loadPgn(source.pgn());
+  return copy;
 }
 
-function saveFen(roomId: string, fen: string): void {
+function loadSavedGame(roomId: string): Chess {
   try {
-    if (typeof localStorage === 'undefined' || typeof localStorage.setItem !== 'function') return;
-    localStorage.setItem(`chess_room_fen_${roomId}`, fen);
+    const pgn = localStorage.getItem(`chess_room_pgn_${roomId}`);
+    const fen = localStorage.getItem(`chess_room_fen_${roomId}`);
+    if (pgn) {
+      const game = new Chess();
+      game.loadPgn(pgn);
+      if (!fen || game.fen() === fen) return game;
+    }
+    if (fen) return new Chess(fen);
+  } catch {
+    // ignore missing or invalid storage
+  }
+  return new Chess();
+}
+
+function saveGame(roomId: string, game: Chess): void {
+  try {
+    localStorage.setItem(`chess_room_fen_${roomId}`, game.fen());
+    localStorage.setItem(`chess_room_pgn_${roomId}`, game.pgn());
   } catch {
     // ignore storage errors
   }
@@ -198,25 +212,12 @@ export function ChessBoard({
       // ignore if fullscreen is blocked by browser
     }
   }
-  const gameRef = useRef(
-    (() => {
-      const saved = loadSavedFen(roomId);
-      if (saved) {
-        try {
-          return new Chess(saved);
-        } catch {
-          // ignore invalid saved FEN
-        }
-      }
-      return new Chess();
-    })(),
-  );
+
+  const [initialGame] = useState(() => loadSavedGame(roomId));
+  const gameRef = useRef(initialGame);
   const [fen, setFen] = useState(() => gameRef.current.fen());
-  const [fenHistory, setFenHistory] = useState<string[]>([]);
   const [selected, setSelected] = useState<Square | null>(null);
   const [lastMove, setLastMove] = useState<{ from: Square; to: Square } | null>(null);
-  const [capturedWhite, setCapturedWhite] = useState<string[]>([]);
-  const [capturedBlack, setCapturedBlack] = useState<string[]>([]);
   const [capturePopup, setCapturePopup] = useState<string | null>(null);
   const [pendingPromotion, setPendingPromotion] = useState<{ from: Square; to: Square; color: 'w' | 'b' } | null>(null);
   const [resignedBy, setResignedBy] = useState<'w' | 'b' | null>(null);
@@ -229,21 +230,22 @@ export function ChessBoard({
   const [is3D, setIs3D] = useState(true);
 
   useEffect(() => {
-    if (!externalFen || externalFen === gameRef.current.fen()) return;
+    const current = gameRef.current;
+    if (!externalFen || externalFen === current.fen()) return;
     try {
-      const prev = new Chess(gameRef.current.fen());
-      const next = new Chess(externalFen);
-      const legal = prev.moves({ verbose: true });
-      const matched = legal.find((m) => {
-        const test = new Chess(prev.fen());
-        test.move(m);
-        return test.fen() === next.fen();
-      });
-      if (matched) setLastMove({ from: matched.from, to: matched.to });
-
+      const move = current.moves({ verbose: true }).find((m) => m.after === externalFen);
+      let next: Chess;
+      if (move) {
+        next = cloneGame(current);
+        next.move(move.san);
+      } else {
+        const undone = cloneGame(current);
+        next = undone.undo() && undone.fen() === externalFen ? undone : new Chess(externalFen);
+      }
       gameRef.current = next;
-      saveFen(roomId, externalFen);
-      setFen(externalFen);
+      saveGame(roomId, next);
+      setFen(next.fen());
+      setLastMove(move ? { from: move.from, to: move.to } : null);
       setSelected(null);
       setLastError(null);
     } catch {
@@ -251,8 +253,17 @@ export function ChessBoard({
     }
   }, [externalFen, roomId]);
 
-  const game = useMemo(() => new Chess(fen), [fen]);
+  const game = useMemo(() => cloneGame(gameRef.current), [fen]);
   const board = game.board();
+
+  const moveLog = game.history({ verbose: true });
+  const lostBy = (color: 'w' | 'b') =>
+    moveLog
+      .filter((m) => m.captured && m.color !== color)
+      .map((m) => PIECE_UNICODE[`${color}${m.captured}`]);
+  const capturedWhite = lostBy('w');
+  const capturedBlack = lostBy('b');
+
   const legalTargets = useMemo(() => {
     if (!selected) return new Set<Square>();
     return new Set(game.moves({ square: selected, verbose: true }).map((m) => m.to));
@@ -286,27 +297,26 @@ export function ChessBoard({
   }, [game, turn]);
 
   function commitMove(from: Square, to: Square, promotion: 'q' | 'r' | 'b' | 'n' = 'q'): boolean {
-    const prevFen = gameRef.current.fen();
-    const next = new Chess(prevFen);
-    const move = next.move({ from, to, promotion });
-    if (!move) return false;
+    const next = cloneGame(gameRef.current);
+    let move;
+    try {
+      move = next.move({ from, to, promotion }); // throws on an illegal move
+    } catch {
+      return false;
+    }
     if (soundEnabled) playMoveSound(move.color, Boolean(move.captured));
     if (move.captured) {
       const symbol = PIECE_UNICODE[`${move.color === 'w' ? 'b' : 'w'}${move.captured}`];
-      if (move.color === 'w') setCapturedBlack((prev) => [...prev, symbol]);
-      else setCapturedWhite((prev) => [...prev, symbol]);
       setCapturePopup(`Captured ${symbol}!`);
       window.setTimeout(() => setCapturePopup(null), 1600);
     }
     gameRef.current = next;
-    const nextFen = next.fen();
-    setFenHistory((prev) => [...prev, prevFen]);
-    saveFen(roomId, nextFen);
-    setFen(nextFen);
+    saveGame(roomId, next);
+    setFen(next.fen());
     setLastMove({ from, to });
     setSelected(null);
     setLastError(null);
-    onFenChange?.(nextFen);
+    onFenChange?.(next.fen());
     return true;
   }
 
@@ -328,7 +338,7 @@ export function ChessBoard({
   }, [fen, turn, autoWhite, autoBlack, isOver, showAutoControls, playVsAi]);
 
   function handleSquareClick(square: Square) {
-    if (isOver) return;
+    if (isOver || (playVsAi && turn === 'b')) return;
 
     const piece = game.get(square);
 
@@ -351,6 +361,16 @@ export function ChessBoard({
       setSelected(null);
       setLastError(null);
       return;
+    }
+
+    // Castling by clicking the King, then the Rook
+    const mover = game.get(selected);
+    if (mover?.type === 'k' && piece?.type === 'r' && piece.color === mover.color) {
+      const target = `${square[0] > selected[0] ? 'g' : 'c'}${selected[1]}` as Square;
+      if (castlingTargets.has(target)) {
+        commitMove(selected, target);
+        return;
+      }
     }
 
     // Re-select another friendly piece
@@ -379,41 +399,29 @@ export function ChessBoard({
   }
 
   function handleUndo() {
-    if (fenHistory.length === 0) return;
-    const currentFen = gameRef.current.fen();
-    const prevFen = fenHistory[fenHistory.length - 1];
-    try {
-      const prevGame = new Chess(prevFen);
-      const matched = prevGame.moves({ verbose: true }).find((m) => {
-        const test = new Chess(prevFen);
-        test.move(m);
-        return test.fen() === currentFen;
-      });
-      setLastMove(matched ? { from: matched.to, to: matched.from } : null);
-    } catch {
-      setLastMove(null);
-    }
-    setFenHistory((prev) => prev.slice(0, -1));
-    gameRef.current = new Chess(prevFen);
-    saveFen(roomId, prevFen);
-    setFen(prevFen);
+    const next = cloneGame(gameRef.current);
+    let undone = next.undo();
+    if (!undone) return;
+    // Against the AI, take back its reply and your move together
+    if (playVsAi && next.turn() === 'b') undone = next.undo() ?? undone;
+    gameRef.current = next;
+    saveGame(roomId, next);
+    setFen(next.fen());
+    setLastMove({ from: undone.to, to: undone.from });
     setSelected(null);
     setLastError(null);
-    onFenChange?.(prevFen);
+    onFenChange?.(next.fen());
   }
 
   function handleReset() {
     gameRef.current = new Chess();
     const freshFen = gameRef.current.fen();
-    setFenHistory([]);
-    setCapturedWhite([]);
-    setCapturedBlack([]);
     setCapturePopup(null);
     setPendingPromotion(null);
     setResignedBy(null);
     setConfirmResign(false);
     setDrawAgreed(false);
-    saveFen(roomId, freshFen);
+    saveGame(roomId, gameRef.current);
     setFen(freshFen);
     setLastMove(null);
     setSelected(null);
@@ -523,7 +531,7 @@ export function ChessBoard({
           <button
             type="button"
             onClick={handleUndo}
-            disabled={fenHistory.length === 0}
+            disabled={history.length === 0}
             className="rounded border border-[#D4AF37]/50 px-3 py-1 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10 disabled:opacity-40"
           >
             Undo
@@ -622,7 +630,7 @@ export function ChessBoard({
               <button
                 type="button"
                 onClick={() => {
-                  setResignedBy(lockedColor ?? turn);
+                  setResignedBy(lockedColor ?? (playVsAi ? 'w' : turn));
                   setConfirmResign(false);
                 }}
                 className="rounded bg-red-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
@@ -795,7 +803,7 @@ export function ChessBoard({
       )}
 
       <p className="mt-3 text-[11px] text-[#9A9A90]">
-        Castling etiquette: Click your <strong className="text-[#D4AF37]">King</strong> first —{' '}
+        Castling: Click your <strong className="text-[#D4AF37]">King</strong>, then the highlighted square or your Rook —{' '}
         <strong>O-O</strong> (e1→g1 / e8→g8, rook h→f) or <strong>O-O-O</strong> (e1→c1 / e8→c8, rook a→d).
       </p>
     </div>
