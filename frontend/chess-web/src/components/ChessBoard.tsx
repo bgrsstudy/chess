@@ -384,6 +384,35 @@ export function ChessBoard({
 
   const history = game.history();
 
+  const lastMovePath = useMemo(() => {
+    const set = new Set<string>();
+    if (!lastMove) return set;
+    set.add(lastMove.from);
+    set.add(lastMove.to);
+    const fc = FILES.indexOf(lastMove.from[0] as (typeof FILES)[number]);
+    const fr = RANKS.indexOf(lastMove.from[1] as (typeof RANKS)[number]);
+    const tc = FILES.indexOf(lastMove.to[0] as (typeof FILES)[number]);
+    const tr = RANKS.indexOf(lastMove.to[1] as (typeof RANKS)[number]);
+    if (fc < 0 || fr < 0 || tc < 0 || tr < 0) return set;
+
+    const dc = tc - fc;
+    const dr = tr - fr;
+    const isStraight = dc === 0 || dr === 0;
+    const isDiagonal = Math.abs(dc) === Math.abs(dr);
+    if (isStraight || isDiagonal) {
+      const stepC = dc === 0 ? 0 : dc > 0 ? 1 : -1;
+      const stepR = dr === 0 ? 0 : dr > 0 ? 1 : -1;
+      let cc = fc + stepC;
+      let cr = fr + stepR;
+      while (cc !== tc || cr !== tr) {
+        set.add(`${FILES[cc]}${RANKS[cr]}`);
+        cc += stepC;
+        cr += stepR;
+      }
+    }
+    return set;
+  }, [lastMove]);
+
   const renderRanks = flipped ? [...RANKS].reverse() : [...RANKS];
   const renderFiles = flipped ? [...FILES].reverse() : [...FILES];
 
@@ -519,6 +548,7 @@ export function ChessBoard({
                 const suggestedTo = suggestedMove && suggestedMove.length >= 4 ? suggestedMove.slice(2, 4) : null;
                 const isSuggested = showAutoControls && (square === suggestedFrom || square === suggestedTo);
                 const isLastMove = lastMove?.from === square || lastMove?.to === square;
+                const isPathSquare = !isLastMove && lastMovePath.has(square);
 
                 return (
                   <button
@@ -535,9 +565,11 @@ export function ChessBoard({
                             ? 'bg-red-500/40 ring-2 ring-inset ring-red-400'
                             : isLastMove
                               ? 'bg-amber-400/50 ring-2 ring-inset ring-amber-300'
-                              : isLight
-                                ? 'bg-[#D5D7DA] hover:bg-[#E1E3E6]'
-                                : 'bg-[#5A5D62] hover:bg-[#676A70]'
+                              : isPathSquare
+                                ? 'bg-amber-300/30 ring-1 ring-inset ring-amber-200/60'
+                                : isLight
+                                  ? 'bg-[#D5D7DA] hover:bg-[#E1E3E6]'
+                                  : 'bg-[#5A5D62] hover:bg-[#676A70]'
                     }`}
                   >
                     {file === (flipped ? 'h' : 'a') && (
