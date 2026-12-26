@@ -359,6 +359,7 @@ function DashboardPage() {
           roomId={roomId}
           externalFen={externalFen}
           flipped={playerColor === 'b'}
+          lockedColor={roomStatus === 'connected' ? playerColor : null}
           whiteName={playerColor === 'w' ? (user?.displayName ?? 'White') : 'White'}
           blackName={playerColor === 'b' ? (user?.displayName ?? 'Black') : 'Black'}
           onFenChange={(nextFen) => {

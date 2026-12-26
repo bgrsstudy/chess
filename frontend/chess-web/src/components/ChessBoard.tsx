@@ -131,6 +131,7 @@ interface ChessBoardProps {
   suggestedMove?: string | null;
   suggestedEval?: string | null;
   flipped?: boolean;
+  lockedColor?: 'w' | 'b' | null;
   whiteName?: string;
   blackName?: string;
 }
@@ -160,6 +161,7 @@ export function ChessBoard({
   showAutoControls = false,
   suggestedMove = null,
   flipped = false,
+  lockedColor = null,
   whiteName = 'White',
   blackName = 'Black',
 }: ChessBoardProps) {
@@ -298,6 +300,10 @@ export function ChessBoard({
 
     if (!selected) {
       if (!piece) return;
+      if (lockedColor && piece.color !== lockedColor) {
+        setLastError(`You are playing ${lockedColor === 'w' ? 'White' : 'Black'} — you cannot move opponent pieces.`);
+        return;
+      }
       if (piece.color !== turn) {
         setLastError(`It is ${turn === 'w' ? 'White' : 'Black'}'s turn.`);
         return;
