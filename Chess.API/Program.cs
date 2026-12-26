@@ -222,6 +222,12 @@ app.MapPut("/api/profile/name", async (
         .FirstOrDefaultAsync(db.Users, u => u.Id == userId.Value && u.IsActive, ct);
     if (entity is null) return Results.NotFound();
 
+    var lowerName = cleanName.ToLowerInvariant();
+    var taken = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+        .AnyAsync(db.Users, u => u.Id != userId.Value && u.DisplayName.ToLower() == lowerName, ct);
+    if (taken)
+        return Results.Conflict(new { error = "That display name is already taken. Please choose another." });
+
     entity.DisplayName = cleanName;
     entity.UpdatedAtUtc = DateTimeOffset.UtcNow;
     await db.SaveChangesAsync(ct);
