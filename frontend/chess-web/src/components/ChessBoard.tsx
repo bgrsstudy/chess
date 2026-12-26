@@ -566,6 +566,17 @@ export function ChessBoard({
             />
             Auto-move Black (OWNER)
           </label>
+          <button
+            type="button"
+            disabled={isOver}
+            onClick={() => {
+              const choice = chooseAutoMove(gameRef.current);
+              if (choice) commitMove(choice.from, choice.to);
+            }}
+            className="rounded border border-[#D4AF37]/70 bg-[#D4AF37]/15 px-3 py-1 font-semibold text-[#D4AF37] hover:bg-[#D4AF37]/25 disabled:opacity-40"
+          >
+            Auto Move Now
+          </button>
         </div>
       )}
 
