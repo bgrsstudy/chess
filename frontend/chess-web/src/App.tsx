@@ -351,13 +351,15 @@ function DashboardPage() {
             <option value="insane">Insane (~95%+ win)</option>
           </select>
         )}
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          className="ml-auto rounded border border-[#D4AF37]/50 px-3 py-1.5 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10"
-        >
-          Export Strategies (CSV)
-        </button>
+        {isOwner && (
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="ml-auto rounded border border-[#D4AF37]/50 px-3 py-1.5 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10"
+          >
+            Export Strategies (CSV)
+          </button>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[#2A2A2A] bg-[#181818] p-6">
