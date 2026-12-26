@@ -515,13 +515,15 @@ export function ChessBoard({
       ref={containerRef}
       className={`rounded-lg border border-[#2A2A2A] bg-[#181818] p-3 sm:p-6 ${isFullscreen ? 'flex h-screen w-screen flex-col justify-center overflow-auto' : ''}`}
     >
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold text-[#D4AF37] sm:text-lg">Chess Board — {statusText}</h2>
-        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+      <div className="mb-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+        <h2 className="text-center text-sm font-semibold text-[#D4AF37] sm:text-left sm:text-lg">
+          {statusText}
+        </h2>
+        <div className="grid grid-cols-3 gap-1.5 sm:flex sm:flex-wrap sm:items-center sm:gap-2">
           <button
             type="button"
             onClick={() => setSoundEnabled((v) => !v)}
-            className="rounded border border-[#D4AF37]/50 px-3 py-1 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10"
+            className="rounded border border-[#D4AF37]/50 px-2 py-1.5 text-[11px] font-medium text-[#D4AF37] hover:bg-[#D4AF37]/10 sm:px-3 sm:py-1 sm:text-xs"
           >
             {soundEnabled ? 'Sound On' : 'Muted'}
           </button>
@@ -529,7 +531,7 @@ export function ChessBoard({
             type="button"
             onClick={() => setDrawAgreed(true)}
             disabled={isOver}
-            className="rounded border border-slate-400/50 px-3 py-1 text-xs text-slate-200 hover:bg-slate-700/40 disabled:opacity-40"
+            className="rounded border border-slate-400/50 px-2 py-1.5 text-[11px] font-medium text-slate-200 hover:bg-slate-700/40 disabled:opacity-40 sm:px-3 sm:py-1 sm:text-xs"
           >
             Draw
           </button>
@@ -537,21 +539,21 @@ export function ChessBoard({
             type="button"
             onClick={() => setConfirmResign(true)}
             disabled={isOver}
-            className="rounded border border-red-500/60 px-3 py-1 text-xs text-red-300 hover:bg-red-900/30 disabled:opacity-40"
+            className="rounded border border-red-500/60 px-2 py-1.5 text-[11px] font-medium text-red-300 hover:bg-red-900/30 disabled:opacity-40 sm:px-3 sm:py-1 sm:text-xs"
           >
             Resign
           </button>
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="rounded border border-[#D4AF37]/50 px-3 py-1 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10"
+            className="rounded border border-[#D4AF37]/50 px-2 py-1.5 text-[11px] font-medium text-[#D4AF37] hover:bg-[#D4AF37]/10 sm:px-3 sm:py-1 sm:text-xs"
           >
-            {isFullscreen ? 'Exit Full Screen' : 'Full Screen'}
+            {isFullscreen ? 'Exit Full' : 'Full Screen'}
           </button>
           <button
             type="button"
             onClick={() => setIs3D((v) => !v)}
-            className="rounded border border-[#D4AF37]/50 px-3 py-1 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10"
+            className="rounded border border-[#D4AF37]/50 px-2 py-1.5 text-[11px] font-medium text-[#D4AF37] hover:bg-[#D4AF37]/10 sm:px-3 sm:py-1 sm:text-xs"
           >
             {is3D ? '2D View' : '3D View'}
           </button>
@@ -559,14 +561,14 @@ export function ChessBoard({
             type="button"
             onClick={handleUndo}
             disabled={history.length === 0}
-            className="rounded border border-[#D4AF37]/50 px-3 py-1 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10 disabled:opacity-40"
+            className="rounded border border-[#D4AF37]/50 px-2 py-1.5 text-[11px] font-medium text-[#D4AF37] hover:bg-[#D4AF37]/10 disabled:opacity-40 sm:px-3 sm:py-1 sm:text-xs"
           >
             Undo
           </button>
           <button
             type="button"
             onClick={handleReset}
-            className="rounded border border-[#3A3A3A] px-3 py-1 text-xs text-[#C8C8C0] hover:border-[#D4AF37]/60 hover:text-[#D4AF37]"
+            className="col-span-3 rounded border border-[#3A3A3A] px-2 py-1.5 text-[11px] font-medium text-[#C8C8C0] hover:border-[#D4AF37]/60 hover:text-[#D4AF37] sm:col-span-1 sm:px-3 sm:py-1 sm:text-xs"
           >
             Reset
           </button>
