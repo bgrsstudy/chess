@@ -10,6 +10,7 @@ namespace Chess.API.Hubs;
 public sealed class GameHub : Hub
 {
     private static readonly ConcurrentDictionary<string, string> RoomHostColors = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentQueue<string> MatchmakingQueue = new();
 
     private readonly IAiPermissionService _aiPermissions;
     private readonly IAiAnalysisService _aiAnalysis;
@@ -18,6 +19,28 @@ public sealed class GameHub : Hub
     {
         _aiPermissions = aiPermissions;
         _aiAnalysis = aiAnalysis;
+    }
+
+    public async Task<string> FindRandomMatch()
+    {
+        var callerId = Context.ConnectionId;
+        while (MatchmakingQueue.TryDequeue(out var opponentId))
+        {
+            if (opponentId == callerId) continue;
+
+            var matchCode = $"MATCH-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
+            RoomHostColors[matchCode] = "w";
+
+            await Groups.AddToGroupAsync(opponentId, matchCode, Context.ConnectionAborted);
+            await Groups.AddToGroupAsync(callerId, matchCode, Context.ConnectionAborted);
+
+            await Clients.Client(opponentId).SendAsync("MatchFound", matchCode, "w", Context.ConnectionAborted);
+            await Clients.Client(callerId).SendAsync("MatchFound", matchCode, "b", Context.ConnectionAborted);
+            return matchCode;
+        }
+
+        MatchmakingQueue.Enqueue(callerId);
+        return "WAITING";
     }
 
     public async Task JoinRoom(string roomCode)

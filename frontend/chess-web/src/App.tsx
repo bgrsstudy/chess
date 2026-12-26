@@ -252,6 +252,18 @@ function DashboardPage() {
       }
     });
 
+    connection.on('MatchFound', (matchCode: string, assigned: string) => {
+      setGameMode('random');
+      setRoomId(matchCode);
+      setJoinCode(matchCode);
+      setExternalFen(null);
+      setSuggestedMove(null);
+      if (assigned === 'w' || assigned === 'b') {
+        setPlayerColor(assigned);
+      }
+      setRoomStatus('connected');
+    });
+
     connectionRef.current = connection;
     setRoomStatus('connecting');
 
@@ -295,9 +307,21 @@ function DashboardPage() {
     setGameMode('random');
     setIsCreator(false);
     setExternalFen(null);
-    setRoomId('RANDOM-LOBBY');
-    setJoinCode('RANDOM-LOBBY');
     setSuggestedMove(null);
+    if (connectionRef.current?.state === signalR.HubConnectionState.Connected) {
+      connectionRef.current
+        .invoke<string>('FindRandomMatch')
+        .then((res) => {
+          if (res === 'WAITING') {
+            setJoinCode('WAITING...');
+          }
+        })
+        .catch(() => setRoomStatus('offline'));
+    } else {
+      const code = `WAIT-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+      setRoomId(code);
+      setJoinCode('CONNECTING...');
+    }
   }
 
   function handleExportCsv() {
