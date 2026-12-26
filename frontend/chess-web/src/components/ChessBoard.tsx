@@ -729,11 +729,21 @@ export function ChessBoard({
                       </span>
                     )}
                     {cell ? (() => {
+                      let slideFrom: string | null = null;
+                      if (lastMove && lastMove.to === square) {
+                        slideFrom = lastMove.from;
+                      } else if (lastMove && cell.type === 'r') {
+                        if (lastMove.from === 'e1' && lastMove.to === 'g1' && square === 'f1') slideFrom = 'h1';
+                        else if (lastMove.from === 'e1' && lastMove.to === 'c1' && square === 'd1') slideFrom = 'a1';
+                        else if (lastMove.from === 'e8' && lastMove.to === 'g8' && square === 'f8') slideFrom = 'h8';
+                        else if (lastMove.from === 'e8' && lastMove.to === 'c8' && square === 'd8') slideFrom = 'a8';
+                      }
+
                       let slideStyle: React.CSSProperties | undefined;
                       let slideClass = 'flex h-full w-full items-center justify-center';
-                      if (lastMove && lastMove.to === square) {
-                        const fromCol = renderFiles.indexOf(lastMove.from[0] as (typeof FILES)[number]);
-                        const fromRow = renderRanks.indexOf(lastMove.from[1] as (typeof RANKS)[number]);
+                      if (slideFrom) {
+                        const fromCol = renderFiles.indexOf(slideFrom[0] as (typeof FILES)[number]);
+                        const fromRow = renderRanks.indexOf(slideFrom[1] as (typeof RANKS)[number]);
                         const toCol = renderFiles.indexOf(file);
                         const toRow = renderRanks.indexOf(rank);
                         if (fromCol >= 0 && fromRow >= 0 && toCol >= 0 && toRow >= 0) {
