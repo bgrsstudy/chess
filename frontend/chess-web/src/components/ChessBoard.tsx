@@ -218,6 +218,11 @@ export function ChessBoard({
   const [capturedWhite, setCapturedWhite] = useState<string[]>([]);
   const [capturedBlack, setCapturedBlack] = useState<string[]>([]);
   const [capturePopup, setCapturePopup] = useState<string | null>(null);
+  const [pendingPromotion, setPendingPromotion] = useState<{ from: Square; to: Square; color: 'w' | 'b' } | null>(null);
+  const [resignedBy, setResignedBy] = useState<'w' | 'b' | null>(null);
+  const [confirmResign, setConfirmResign] = useState(false);
+  const [drawAgreed, setDrawAgreed] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
   const [autoWhite, setAutoWhite] = useState(false);
   const [autoBlack, setAutoBlack] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
@@ -264,14 +269,28 @@ export function ChessBoard({
   }, [game, selected]);
 
   const turn = game.turn();
-  const isOver = game.isGameOver();
+  const isOver = game.isGameOver() || resignedBy !== null || drawAgreed;
 
-  function commitMove(from: Square, to: Square): boolean {
+  const checkedKingSquare = useMemo(() => {
+    if (!game.isCheck()) return null;
+    const b = game.board();
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        const p = b[r][c];
+        if (p && p.type === 'k' && p.color === turn) {
+          return `${FILES[c]}${RANKS[r]}` as Square;
+        }
+      }
+    }
+    return null;
+  }, [game, turn]);
+
+  function commitMove(from: Square, to: Square, promotion: 'q' | 'r' | 'b' | 'n' = 'q'): boolean {
     const prevFen = gameRef.current.fen();
     const next = new Chess(prevFen);
-    const move = next.move({ from, to, promotion: 'q' });
+    const move = next.move({ from, to, promotion });
     if (!move) return false;
-    playMoveSound(move.color, Boolean(move.captured));
+    if (soundEnabled) playMoveSound(move.color, Boolean(move.captured));
     if (move.captured) {
       const symbol = PIECE_UNICODE[`${move.color === 'w' ? 'b' : 'w'}${move.captured}`];
       if (move.color === 'w') setCapturedBlack((prev) => [...prev, symbol]);
@@ -341,6 +360,19 @@ export function ChessBoard({
       return;
     }
 
+    // Check if this move is a pawn promotion
+    const movingPiece = game.get(selected);
+    const isPromotion =
+      movingPiece?.type === 'p' &&
+      ((movingPiece.color === 'w' && square[1] === '8') ||
+        (movingPiece.color === 'b' && square[1] === '1')) &&
+      legalTargets.has(square);
+
+    if (isPromotion && movingPiece) {
+      setPendingPromotion({ from: selected, to: square, color: movingPiece.color });
+      return;
+    }
+
     if (!commitMove(selected, square)) {
       setLastError('Illegal move according to chess rules.');
     }
@@ -377,6 +409,10 @@ export function ChessBoard({
     setCapturedWhite([]);
     setCapturedBlack([]);
     setCapturePopup(null);
+    setPendingPromotion(null);
+    setResignedBy(null);
+    setConfirmResign(false);
+    setDrawAgreed(false);
     saveFen(roomId, freshFen);
     setFen(freshFen);
     setLastMove(null);
@@ -385,13 +421,24 @@ export function ChessBoard({
     onFenChange?.(freshFen);
   }
 
-  const winnerSide = game.isCheckmate() ? (turn === 'w' ? 'b' : 'w') : null;
+  const winnerSide = resignedBy
+    ? (resignedBy === 'w' ? 'b' : 'w')
+    : game.isCheckmate()
+      ? (turn === 'w' ? 'b' : 'w')
+      : null;
   const winnerLabel = winnerSide === 'w' ? whiteName : winnerSide === 'b' ? blackName : null;
 
+  let drawReason: string | null = null;
+  if (drawAgreed) drawReason = 'Draw by agreement';
+  else if (game.isStalemate()) drawReason = 'Stalemate';
+  else if (game.isThreefoldRepetition()) drawReason = 'Threefold repetition';
+  else if (game.isInsufficientMaterial()) drawReason = 'Insufficient material';
+  else if (game.isDraw()) drawReason = 'Fifty-move rule / Draw';
+
   let statusText = turn === 'w' ? `${whiteName} (White) — Your turn` : `${blackName} (Black) — Opponent, it is your turn!`;
-  if (game.isCheckmate()) statusText = `Checkmate — ${winnerLabel} wins!`;
-  else if (game.isStalemate()) statusText = 'Stalemate — Draw';
-  else if (game.isDraw()) statusText = 'Draw';
+  if (resignedBy) statusText = `${winnerLabel} wins by resignation!`;
+  else if (game.isCheckmate()) statusText = `Checkmate — ${winnerLabel} wins!`;
+  else if (drawReason) statusText = `Draw — ${drawReason}`;
   else if (game.isCheck()) statusText = `${turn === 'w' ? whiteName : blackName} is in CHECK`;
 
   const history = game.history();
@@ -436,6 +483,29 @@ export function ChessBoard({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold text-[#D4AF37] sm:text-lg">Chess Board — {statusText}</h2>
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+          <button
+            type="button"
+            onClick={() => setSoundEnabled((v) => !v)}
+            className="rounded border border-[#D4AF37]/50 px-3 py-1 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10"
+          >
+            {soundEnabled ? 'Sound On' : 'Muted'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setDrawAgreed(true)}
+            disabled={isOver}
+            className="rounded border border-slate-400/50 px-3 py-1 text-xs text-slate-200 hover:bg-slate-700/40 disabled:opacity-40"
+          >
+            Draw
+          </button>
+          <button
+            type="button"
+            onClick={() => setConfirmResign(true)}
+            disabled={isOver}
+            className="rounded border border-red-500/60 px-3 py-1 text-xs text-red-300 hover:bg-red-900/30 disabled:opacity-40"
+          >
+            Resign
+          </button>
           <button
             type="button"
             onClick={toggleFullscreen}
@@ -503,15 +573,76 @@ export function ChessBoard({
         ) : null}
       </div>
 
-      {game.isCheckmate() && (
+      {pendingPromotion && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-xs rounded-xl border-2 border-[#D4AF37] bg-[#181818] p-6 text-center shadow-2xl">
+            <h3 className="text-lg font-bold text-[#D4AF37]">Choose Promotion</h3>
+            <div className="mt-4 grid grid-cols-4 gap-2">
+              {(['q', 'r', 'b', 'n'] as const).map((p) => (
+                <button
+                  key={p}
+                  type="button"
+                  aria-label={`Promote to ${p}`}
+                  onClick={() => {
+                    commitMove(pendingPromotion.from, pendingPromotion.to, p);
+                    setPendingPromotion(null);
+                  }}
+                  className="flex aspect-square items-center justify-center rounded-lg border border-[#3A3A3A] bg-[#252528] p-1 hover:border-[#D4AF37] hover:bg-[#D4AF37]/20"
+                >
+                  <ChessPiece3D color={pendingPromotion.color} type={p} />
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setPendingPromotion(null)}
+              className="mt-4 text-xs text-[#A8A8A0] hover:text-white"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {confirmResign && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-xs rounded-xl border-2 border-red-500/70 bg-[#181818] p-6 text-center shadow-2xl">
+            <h3 className="text-lg font-bold text-red-300">Resign Game?</h3>
+            <p className="mt-2 text-xs text-[#A8A8A0]">
+              This will end the match and award the win to your opponent.
+            </p>
+            <div className="mt-5 flex justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setConfirmResign(false)}
+                className="rounded border border-[#3A3A3A] px-4 py-1.5 text-xs text-[#C8C8C0]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setResignedBy(lockedColor ?? turn);
+                  setConfirmResign(false);
+                }}
+                className="rounded bg-red-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
+              >
+                Confirm Resign
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {isOver && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm transition-opacity duration-300">
           <div className="w-full max-w-sm scale-100 rounded-xl border-2 border-[#D4AF37] bg-[#181818] p-8 text-center shadow-[0_24px_64px_rgba(0,0,0,0.85)] transition-transform duration-300">
             <p className="animate-bounce text-5xl" aria-hidden="true">♔</p>
             <p className="mt-2 text-xs font-semibold uppercase tracking-[0.25em] text-[#D4AF37]">
-              Checkmate
+              {drawReason ? 'Draw' : resignedBy ? 'Resignation' : 'Checkmate'}
             </p>
             <h3 className="mt-2 text-2xl font-bold text-[#F5F5F0]">
-              {winnerLabel} Wins!
+              {drawReason ? drawReason : `${winnerLabel} Wins!`}
             </h3>
             <button
               type="button"
@@ -561,6 +692,7 @@ export function ChessBoard({
                 const isSuggested = showAutoControls && (square === suggestedFrom || square === suggestedTo);
                 const isLastMove = lastMove?.from === square || lastMove?.to === square;
                 const isPathSquare = !isLastMove && lastMovePath.has(square);
+                const isCheckedKing = checkedKingSquare === square;
 
                 return (
                   <button
@@ -569,8 +701,10 @@ export function ChessBoard({
                     onClick={() => handleSquareClick(square)}
                     aria-label={square}
                     className={`group relative flex aspect-square items-center justify-center text-2xl transition-all duration-150 sm:text-3xl md:text-4xl ${
-                      isSelected
-                        ? 'bg-[#D4AF37]/50 ring-2 ring-inset ring-[#D4AF37]'
+                      isCheckedKing
+                        ? 'animate-pulse bg-red-600/80 ring-2 ring-inset ring-red-200'
+                        : isSelected
+                          ? 'bg-[#D4AF37]/50 ring-2 ring-inset ring-[#D4AF37]'
                         : isSuggested
                           ? 'animate-pulse bg-emerald-500/45 ring-2 ring-inset ring-emerald-300'
                           : isCapture
