@@ -10,3 +10,16 @@ body {
   background-color: #121212;
   color: #f5f5f0;
 }
+
+@keyframes chess-slide-in {
+  from {
+    transform: translate(var(--slide-x, 0%), var(--slide-y, 0%));
+  }
+  to {
+    transform: translate(0%, 0%);
+  }
+}
+
+.animate-chess-slide {
+  animation: chess-slide-in 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}

@@ -528,7 +528,28 @@ export function ChessBoard({
                         {file}
                       </span>
                     )}
-                    {cell ? <ChessPiece3D color={cell.color} type={cell.type} /> : null}
+                    {cell ? (() => {
+                      let slideStyle: React.CSSProperties | undefined;
+                      let slideClass = 'flex h-full w-full items-center justify-center';
+                      if (lastMove && lastMove.to === square) {
+                        const fromCol = renderFiles.indexOf(lastMove.from[0] as (typeof FILES)[number]);
+                        const fromRow = renderRanks.indexOf(lastMove.from[1] as (typeof RANKS)[number]);
+                        const toCol = renderFiles.indexOf(file);
+                        const toRow = renderRanks.indexOf(rank);
+                        if (fromCol >= 0 && fromRow >= 0 && toCol >= 0 && toRow >= 0) {
+                          slideClass += ' animate-chess-slide';
+                          slideStyle = {
+                            '--slide-x': `${(fromCol - toCol) * 100}%`,
+                            '--slide-y': `${(fromRow - toRow) * 100}%`,
+                          } as React.CSSProperties;
+                        }
+                      }
+                      return (
+                        <div key={`${square}-${lastMove?.from ?? ''}-${lastMove?.to ?? ''}`} className={slideClass} style={slideStyle}>
+                          <ChessPiece3D color={cell.color} type={cell.type} />
+                        </div>
+                      );
+                    })() : null}
                     {isLegal && !cell && (
                       castleLabel ? (
                         <span className="absolute rounded bg-sky-500/90 px-1 py-0.5 text-[9px] font-bold leading-none text-white shadow">
