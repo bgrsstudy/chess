@@ -173,10 +173,34 @@ function playMoveSound(color: 'w' | 'b', isCapture: boolean) {
   try {
     const audio = new Audio('/sounds/move.mp3');
     audio.volume = isCapture ? 1.0 : 0.85;
-    audio.playbackRate = color === 'w' ? 1.35 : 0.65;
-    audio.play().catch(() => {});
+    audio.preservesPitch = false;
+    audio.playbackRate = color === 'w' ? 1.45 : 0.72;
+    audio.play().catch(() => {
+      // ignore if browser blocks autoplay audio
+    });
   } catch {
     // ignore if browser blocks autoplay audio
+  }
+
+  // Add a subtle distinct Web Audio tone so White and Black sound clearly different
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = color === 'w' ? 'triangle' : 'sine';
+    const baseFreq = color === 'w' ? (isCapture ? 680 : 540) : (isCapture ? 260 : 210);
+    osc.frequency.setValueAtTime(baseFreq, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(color === 'w' ? baseFreq * 1.12 : baseFreq * 0.78, ctx.currentTime + 0.12);
+    gain.gain.setValueAtTime(isCapture ? 0.18 : 0.12, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.17);
+  } catch {
+    // ignore Web Audio restrictions
   }
 }
 
@@ -238,6 +262,9 @@ export function ChessBoard({
       if (move) {
         next = cloneGame(current);
         next.move(move.san);
+        if (soundEnabled) {
+          playMoveSound(move.color, Boolean(move.captured));
+        }
       } else {
         const undone = cloneGame(current);
         next = undone.undo() && undone.fen() === externalFen ? undone : new Chess(externalFen);
@@ -251,7 +278,7 @@ export function ChessBoard({
     } catch {
       // ignore invalid remote FEN
     }
-  }, [externalFen, roomId]);
+  }, [externalFen, roomId, soundEnabled]);
 
   const game = useMemo(() => cloneGame(gameRef.current), [fen]);
   const board = game.board();
