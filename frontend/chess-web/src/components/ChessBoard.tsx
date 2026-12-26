@@ -190,10 +190,10 @@ function playMoveSound(color: 'w' | 'b', isCapture: boolean) {
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     if (isCapture) {
-      playWoodKnock(ctx, 0, color === 'w' ? 1400 : 750, 0.55);
-      playWoodKnock(ctx, 0.055, color === 'w' ? 900 : 480, 0.45);
+      playWoodKnock(ctx, 0, color === 'w' ? 2000 : 1250, 1.0);
+      playWoodKnock(ctx, 0.055, color === 'w' ? 1400 : 880, 0.9);
     } else {
-      playWoodKnock(ctx, 0, color === 'w' ? 1200 : 580, 0.45);
+      playWoodKnock(ctx, 0, color === 'w' ? 1800 : 950, 0.95);
     }
   } catch {
     // ignore if browser blocks autoplay audio
