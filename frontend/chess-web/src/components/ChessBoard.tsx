@@ -155,6 +155,34 @@ function saveFen(roomId: string, fen: string): void {
   }
 }
 
+function playMoveSound(color: 'w' | 'b', isCapture: boolean) {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = isCapture ? 'triangle' : 'sine';
+
+    const now = ctx.currentTime;
+    const startFreq = color === 'w' ? (isCapture ? 760 : 680) : (isCapture ? 420 : 340);
+    const endFreq = color === 'w' ? 280 : 140;
+
+    osc.frequency.setValueAtTime(startFreq, now);
+    osc.frequency.exponentialRampToValueAtTime(endFreq, now + (isCapture ? 0.12 : 0.08));
+
+    gain.gain.setValueAtTime(isCapture ? 0.28 : 0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + (isCapture ? 0.14 : 0.09));
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.15);
+  } catch {
+    // ignore if browser blocks autoplay audio
+  }
+}
+
 export function ChessBoard({
   roomId = 'demo-room',
   externalFen = null,
@@ -260,6 +288,7 @@ export function ChessBoard({
     const next = new Chess(prevFen);
     const move = next.move({ from, to, promotion: 'q' });
     if (!move) return false;
+    playMoveSound(move.color, Boolean(move.captured));
     if (move.captured) {
       const symbol = PIECE_UNICODE[`${move.color === 'w' ? 'b' : 'w'}${move.captured}`];
       if (move.color === 'w') setCapturedBlack((prev) => [...prev, symbol]);
