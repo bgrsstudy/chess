@@ -224,8 +224,11 @@ function DashboardPage() {
   const [externalFen, setExternalFen] = useState<string | null>(null);
   const [roomId, setRoomId] = useState('demo-room');
   const [joinCode, setJoinCode] = useState('');
+  const [gameMode, setGameMode] = useState<'ai' | 'friend' | 'random'>('friend');
+  const [aiDifficulty, setAiDifficulty] = useState<'easy' | 'medium' | 'high' | 'insane'>('medium');
   const [playerColor, setPlayerColor] = useState<'w' | 'b'>('w');
   const [isCreator, setIsCreator] = useState(false);
+  const [strategyLog, setStrategyLog] = useState<{ moveNo: number; mode: string; difficulty: string; fen: string }[]>([]);
   const [suggestedMove, setSuggestedMove] = useState<string | null>(null);
   const [suggestedEval, setSuggestedEval] = useState<string | null>(null);
   const [roomStatus, setRoomStatus] = useState<'connecting' | 'connected' | 'offline'>('connecting');
@@ -288,8 +291,75 @@ function DashboardPage() {
     setSuggestedMove(null);
   }
 
+  function handleJoinRandom() {
+    setGameMode('random');
+    setIsCreator(false);
+    setExternalFen(null);
+    setRoomId('RANDOM-LOBBY');
+    setJoinCode('RANDOM-LOBBY');
+    setSuggestedMove(null);
+  }
+
+  function handleExportCsv() {
+    const header = 'MoveNo,Mode,Difficulty,FEN\n';
+    const rows = strategyLog
+      .map((r) => `${r.moveNo},${r.mode},${r.difficulty},"${r.fen}"`)
+      .join('\n');
+    const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `chess-strategies-${roomId}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
     <section className="space-y-6">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#2A2A2A] bg-[#181818] p-4">
+        <button
+          type="button"
+          onClick={() => setGameMode('ai')}
+          className={`rounded px-3 py-1.5 text-xs font-semibold ${gameMode === 'ai' ? 'bg-[#D4AF37] text-[#121212]' : 'border border-[#3A3A3A] text-[#C8C8C0] hover:border-[#D4AF37]/60'}`}
+        >
+          Human vs AI
+        </button>
+        <button
+          type="button"
+          onClick={() => setGameMode('friend')}
+          className={`rounded px-3 py-1.5 text-xs font-semibold ${gameMode === 'friend' ? 'bg-[#D4AF37] text-[#121212]' : 'border border-[#3A3A3A] text-[#C8C8C0] hover:border-[#D4AF37]/60'}`}
+        >
+          Human vs Friend
+        </button>
+        <button
+          type="button"
+          onClick={handleJoinRandom}
+          className={`rounded px-3 py-1.5 text-xs font-semibold ${gameMode === 'random' ? 'bg-[#D4AF37] text-[#121212]' : 'border border-[#3A3A3A] text-[#C8C8C0] hover:border-[#D4AF37]/60'}`}
+        >
+          Human vs Random
+        </button>
+        {gameMode === 'ai' && (
+          <select
+            aria-label="AI Difficulty"
+            value={aiDifficulty}
+            onChange={(e) => setAiDifficulty(e.target.value as 'easy' | 'medium' | 'high' | 'insane')}
+            className="rounded border border-[#D4AF37]/60 bg-[#121212] px-2.5 py-1.5 text-xs text-[#D4AF37] focus:outline-none"
+          >
+            <option value="easy">Easy (~30% win)</option>
+            <option value="medium">Medium (~55% win)</option>
+            <option value="high">High (~80% win)</option>
+            <option value="insane">Insane (~95%+ win)</option>
+          </select>
+        )}
+        <button
+          type="button"
+          onClick={handleExportCsv}
+          className="ml-auto rounded border border-[#D4AF37]/50 px-3 py-1.5 text-xs text-[#D4AF37] hover:bg-[#D4AF37]/10"
+        >
+          Export Strategies (CSV)
+        </button>
+      </div>
+
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-lg border border-[#2A2A2A] bg-[#181818] p-6">
         <div>
           <h1 className="text-2xl font-semibold text-[#D4AF37]">Dashboard</h1>
@@ -365,6 +435,10 @@ function DashboardPage() {
           onFenChange={(nextFen) => {
             setFen(nextFen);
             setSuggestedMove(null);
+            setStrategyLog((prev) => [
+              ...prev,
+              { moveNo: prev.length + 1, mode: gameMode, difficulty: aiDifficulty, fen: nextFen },
+            ]);
             if (connectionRef.current?.state === signalR.HubConnectionState.Connected) {
               connectionRef.current.invoke('BroadcastMove', roomId, nextFen).catch(() => {});
             }
