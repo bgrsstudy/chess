@@ -257,6 +257,37 @@ app.MapPost("/api/rewards/claim", async (
     return Results.Ok(new { entity.Coins, entity.Gems, entity.Stars });
 }).RequireAuthorization();
 
+app.MapGet("/api/leaderboard", async (Chess.Infrastructure.Persistence.ChessDbContext db, CancellationToken ct) =>
+{
+    var players = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions.ToListAsync(
+        db.Users
+            .Where(u => u.IsActive)
+            .OrderByDescending(u => u.GamesWon)
+            .ThenByDescending(u => u.Coins)
+            .ThenByDescending(u => u.BestWinStreak)
+            .Take(50)
+            .Select(u => new
+            {
+                u.Id,
+                u.DisplayName,
+                u.Stars,
+                u.GamesPlayed,
+                u.GamesWon,
+                u.CurrentWinStreak,
+                u.BestWinStreak,
+                u.Coins,
+                u.Gems,
+                rankTier = u.GamesWon >= 50 ? "Grandmaster"
+                    : u.GamesWon >= 20 ? "Master"
+                    : u.GamesWon >= 10 ? "Intermediate"
+                    : u.GamesWon >= 3 ? "Amateur"
+                    : "Beginner"
+            }),
+        ct);
+
+    return Results.Ok(players);
+});
+
 app.MapPost("/api/users/{id:guid}/role", async (
     Guid id,
     ChangeRoleRequest request,
