@@ -155,46 +155,12 @@ function saveFen(roomId: string, fen: string): void {
   }
 }
 
-function playWoodKnock(ctx: AudioContext, delay: number, freq: number, volume: number) {
-  const start = ctx.currentTime + delay;
-  const duration = 0.06;
-  const bufferSize = Math.floor(ctx.sampleRate * duration);
-  const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < bufferSize; i++) {
-    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.012));
-  }
-
-  const noise = ctx.createBufferSource();
-  noise.buffer = buffer;
-
-  const filter = ctx.createBiquadFilter();
-  filter.type = 'bandpass';
-  filter.frequency.setValueAtTime(freq, start);
-  filter.Q.setValueAtTime(2.8, start);
-
-  const gain = ctx.createGain();
-  gain.gain.setValueAtTime(volume, start);
-  gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
-
-  noise.connect(filter);
-  filter.connect(gain);
-  gain.connect(ctx.destination);
-  noise.start(start);
-  noise.stop(start + duration);
-}
-
 function playMoveSound(color: 'w' | 'b', isCapture: boolean) {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    if (isCapture) {
-      playWoodKnock(ctx, 0, color === 'w' ? 2000 : 1250, 1.0);
-      playWoodKnock(ctx, 0.055, color === 'w' ? 1400 : 880, 0.9);
-    } else {
-      playWoodKnock(ctx, 0, color === 'w' ? 1800 : 950, 0.95);
-    }
+    const audio = new Audio('/sounds/move.mp3');
+    audio.volume = isCapture ? 1.0 : 0.85;
+    audio.playbackRate = color === 'w' ? 1.12 : 0.8;
+    audio.play().catch(() => {});
   } catch {
     // ignore if browser blocks autoplay audio
   }
