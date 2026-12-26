@@ -649,6 +649,11 @@ export function ChessBoard({
           Moves: {history.join(', ')}
         </p>
       )}
+
+      <p className="mt-3 text-[11px] text-[#9A9A90]">
+        Castling etiquette: Click your <strong className="text-[#D4AF37]">King</strong> first —{' '}
+        <strong>O-O</strong> (e1→g1 / e8→g8, rook h→f) or <strong>O-O-O</strong> (e1→c1 / e8→c8, rook a→d).
+      </p>
     </div>
   );
 }
