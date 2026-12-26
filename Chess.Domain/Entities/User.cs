@@ -12,4 +12,19 @@ public sealed class User : BaseEntity
     public UserRole Role { get; set; } = UserRole.Player;
     public bool IsEmailVerified { get; set; }
     public bool IsActive { get; set; } = true;
+
+    // Main PvP ranking stats (never polluted by computer games)
+    public int GamesPlayed { get; set; }
+    public int GamesWon { get; set; }
+    public int CurrentWinStreak { get; set; }
+    public int BestWinStreak { get; set; }
+
+    // Separate Computer winning records
+    public int ComputerGamesPlayed { get; set; }
+    public int ComputerGamesWon { get; set; }
+
+    // Rewards & progression
+    public int Coins { get; set; } = 1500;
+    public int Gems { get; set; } = 10;
+    public int Stars { get; set; } = 1;
 }

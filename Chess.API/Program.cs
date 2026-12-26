@@ -169,6 +169,66 @@ app.MapGet("/api/auth/me", async (ClaimsPrincipal user, IAuthService auth, Cance
     return profile is null ? Results.Unauthorized() : Results.Ok(profile);
 }).RequireAuthorization();
 
+app.MapGet("/api/profile", async (ClaimsPrincipal user, Chess.Infrastructure.Persistence.ChessDbContext db, CancellationToken ct) =>
+{
+    var userId = GetUserId(user);
+    if (userId is null) return Results.Unauthorized();
+    var entity = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+        .FirstOrDefaultAsync(db.Users, u => u.Id == userId.Value && u.IsActive, ct);
+    if (entity is null) return Results.NotFound();
+
+    var winRate = entity.GamesPlayed > 0 ? Math.Round(entity.GamesWon * 100.0 / entity.GamesPlayed, 1) : 0.0;
+    var rank = entity.GamesWon >= 50 ? "Grandmaster"
+        : entity.GamesWon >= 20 ? "Master"
+        : entity.GamesWon >= 10 ? "Intermediate"
+        : entity.GamesWon >= 3 ? "Amateur"
+        : "Beginner";
+
+    return Results.Ok(new
+    {
+        entity.Id,
+        entity.Email,
+        entity.DisplayName,
+        role = entity.Role.ToString(),
+        entity.GamesPlayed,
+        entity.GamesWon,
+        winRate,
+        entity.CurrentWinStreak,
+        entity.BestWinStreak,
+        entity.ComputerGamesPlayed,
+        entity.ComputerGamesWon,
+        entity.Coins,
+        entity.Gems,
+        entity.Stars,
+        rank,
+        worldRank = "-",
+        countryRank = "-"
+    });
+}).RequireAuthorization();
+
+app.MapPut("/api/profile/name", async (
+    UpdateNameRequest request,
+    ClaimsPrincipal user,
+    Chess.Infrastructure.Persistence.ChessDbContext db,
+    CancellationToken ct) =>
+{
+    var userId = GetUserId(user);
+    if (userId is null) return Results.Unauthorized();
+    var cleanName = request.DisplayName?.Trim() ?? string.Empty;
+    if (cleanName.Length is < 2 or > 40)
+        return Results.BadRequest(new { error = "Display name must be between 2 and 40 characters." });
+
+    var entity = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+        .FirstOrDefaultAsync(db.Users, u => u.Id == userId.Value && u.IsActive, ct);
+    if (entity is null) return Results.NotFound();
+
+    entity.DisplayName = cleanName;
+    entity.UpdatedAtUtc = DateTimeOffset.UtcNow;
+    await db.SaveChangesAsync(ct);
+
+    return Results.Ok(new { entity.DisplayName });
+}).RequireAuthorization();
+
 app.MapPost("/api/users/{id:guid}/role", async (
     Guid id,
     ChangeRoleRequest request,
@@ -224,6 +284,7 @@ app.Run();
 
 public sealed record RegisterRequest(string Email, string Password, string DisplayName);
 public sealed record LoginRequest(string Email, string Password);
+public sealed record UpdateNameRequest(string DisplayName);
 public sealed record ChangeRoleRequest(UserRole Role);
 public sealed record AnalyzeRequest(GameMode Mode, string Fen);
 public sealed record ExplainRequest(GameMode Mode, string Fen, string? Question);

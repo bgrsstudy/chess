@@ -68,6 +68,15 @@ public sealed class ChessDbContext : DbContext, IChessDbContext
             entity.Property(e => e.Role).HasColumnName("role").HasConversion<string>().HasMaxLength(32).IsRequired();
             entity.Property(e => e.IsEmailVerified).HasColumnName("is_email_verified").IsRequired();
             entity.Property(e => e.IsActive).HasColumnName("is_active").IsRequired();
+            entity.Property(e => e.GamesPlayed).HasColumnName("games_played").HasDefaultValue(0);
+            entity.Property(e => e.GamesWon).HasColumnName("games_won").HasDefaultValue(0);
+            entity.Property(e => e.CurrentWinStreak).HasColumnName("current_win_streak").HasDefaultValue(0);
+            entity.Property(e => e.BestWinStreak).HasColumnName("best_win_streak").HasDefaultValue(0);
+            entity.Property(e => e.ComputerGamesPlayed).HasColumnName("computer_games_played").HasDefaultValue(0);
+            entity.Property(e => e.ComputerGamesWon).HasColumnName("computer_games_won").HasDefaultValue(0);
+            entity.Property(e => e.Coins).HasColumnName("coins").HasDefaultValue(1500);
+            entity.Property(e => e.Gems).HasColumnName("gems").HasDefaultValue(10);
+            entity.Property(e => e.Stars).HasColumnName("stars").HasDefaultValue(1);
             entity.Property(e => e.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
             entity.Property(e => e.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
             entity.HasIndex(e => e.NormalizedEmail).IsUnique().HasDatabaseName("ix_users_normalized_email");
