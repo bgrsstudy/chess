@@ -485,7 +485,9 @@ export function ChessBoard({
 
       <div className="flex justify-center py-2" style={{ perspective: '900px' }}>
         <div
-          className="w-full max-w-[440px] rounded-xl border border-[#3A3A3A] bg-[#161618] p-2 shadow-[0_20px_45px_rgba(0,0,0,0.6)] transition-transform duration-300"
+          className={`w-full rounded-xl border border-[#3A3A3A] bg-[#161618] p-2 shadow-[0_20px_45px_rgba(0,0,0,0.6)] transition-transform duration-300 ${
+            isFullscreen ? 'max-w-[min(78vh,92vw)]' : 'max-w-[440px]'
+          }`}
           style={
             is3D
               ? { transform: 'rotateX(14deg)', transformStyle: 'preserve-3d' }
