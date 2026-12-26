@@ -229,6 +229,28 @@ app.MapPut("/api/profile/name", async (
     return Results.Ok(new { entity.DisplayName });
 }).RequireAuthorization();
 
+app.MapPost("/api/rewards/claim", async (
+    ClaimRewardRequest request,
+    ClaimsPrincipal user,
+    Chess.Infrastructure.Persistence.ChessDbContext db,
+    CancellationToken ct) =>
+{
+    var userId = GetUserId(user);
+    if (userId is null) return Results.Unauthorized();
+
+    var entity = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+        .FirstOrDefaultAsync(db.Users, u => u.Id == userId.Value && u.IsActive, ct);
+    if (entity is null) return Results.NotFound();
+
+    entity.Coins += Math.Clamp(request.Coins, 0, 500);
+    entity.Gems += Math.Clamp(request.Gems, 0, 10);
+    entity.Stars = Math.Min(5, entity.Stars + Math.Clamp(request.Stars, 0, 1));
+    entity.UpdatedAtUtc = DateTimeOffset.UtcNow;
+    await db.SaveChangesAsync(ct);
+
+    return Results.Ok(new { entity.Coins, entity.Gems, entity.Stars });
+}).RequireAuthorization();
+
 app.MapPost("/api/users/{id:guid}/role", async (
     Guid id,
     ChangeRoleRequest request,
@@ -285,6 +307,7 @@ app.Run();
 public sealed record RegisterRequest(string Email, string Password, string DisplayName);
 public sealed record LoginRequest(string Email, string Password);
 public sealed record UpdateNameRequest(string DisplayName);
+public sealed record ClaimRewardRequest(int Coins, int Gems, int Stars);
 public sealed record ChangeRoleRequest(UserRole Role);
 public sealed record AnalyzeRequest(GameMode Mode, string Fen);
 public sealed record ExplainRequest(GameMode Mode, string Fen, string? Question);
