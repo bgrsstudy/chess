@@ -263,8 +263,8 @@ app.MapGet("/api/leaderboard", async (Chess.Infrastructure.Persistence.ChessDbCo
         db.Users
             .Where(u => u.IsActive)
             .OrderByDescending(u => u.GamesWon)
-            .ThenByDescending(u => u.Coins)
             .ThenByDescending(u => u.BestWinStreak)
+            .ThenByDescending(u => u.CurrentWinStreak)
             .Take(50)
             .Select(u => new
             {
