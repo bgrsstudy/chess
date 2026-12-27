@@ -11,7 +11,22 @@ public sealed class GameHub : Hub
 {
     private static readonly Dictionary<Guid, string> Waiting = new();
     private readonly IGameRoomService _rooms;
-    private Guid Player => GetAuthenticatedUserId() ?? throw new HubException("Sign in to play.");
+    private Guid Player
+    {
+        get
+        {
+            if (GetAuthenticatedUserId() is Guid id) return id;
+            var guestRaw = Context.GetHttpContext()?.Request.Query["guestId"].ToString();
+            if (Guid.TryParse(guestRaw, out var guestId)) return guestId;
+            return CreateDeterministicGuid(Context.ConnectionId);
+        }
+    }
+
+    private static Guid CreateDeterministicGuid(string value)
+    {
+        var bytes = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value));
+        return new Guid(bytes.AsSpan(0, 16));
+    }
     private readonly IAiPermissionService _aiPermissions;
     private readonly IAiAnalysisService _aiAnalysis;
 
@@ -64,7 +79,6 @@ public sealed class GameHub : Hub
     public Task JoinRoom(string roomCode) =>
         Groups.AddToGroupAsync(Context.ConnectionId, "camera:" + roomCode);
 
-    [Authorize]
     public async Task<RoomJoinResult> EnterGame(string code, string preference)
     {
         code = code.Trim().ToUpperInvariant();
@@ -77,7 +91,6 @@ public sealed class GameHub : Hub
         return joined with { State = state };
     }
 
-    [Authorize]
     public async Task<GameRoomSnapshot> Play(string code, string color, string san, int version)
     {
         var result = await _rooms.SubmitMoveAsync(code, Player, color, san, version);

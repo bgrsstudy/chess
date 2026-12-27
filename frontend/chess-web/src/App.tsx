@@ -296,8 +296,23 @@ function DashboardPage() {
     let code = session.code;
     let color = session.preference;
     let version = -1;
+    const token = getStoredToken();
+    const guestId = (() => {
+      try {
+        const existing = localStorage.getItem('chess_guest_id');
+        if (existing) return existing;
+        const created = crypto.randomUUID();
+        localStorage.setItem('chess_guest_id', created);
+        return created;
+      } catch {
+        return crypto.randomUUID();
+      }
+    })();
+    const hubUrl = token
+      ? API_BASE + '/hubs/game'
+      : `${API_BASE}/hubs/game?guestId=${encodeURIComponent(guestId)}`;
     const connection = new signalR.HubConnectionBuilder()
-      .withUrl(API_BASE + '/hubs/game', { accessTokenFactory: () => getStoredToken() ?? '' })
+      .withUrl(hubUrl, token ? { accessTokenFactory: () => token } : {})
       .withAutomaticReconnect()
       .build();
 
@@ -335,6 +350,11 @@ function DashboardPage() {
       setJoinCode(code);
       update(result.state);
       setRoomStatus('connected');
+      setNotice(
+        result.state.gameStatus === 'Waiting'
+          ? 'You are connected! Waiting for opponent...'
+          : 'You are connected!',
+      );
     }
 
     send.current = async (san) => {
@@ -366,8 +386,8 @@ function DashboardPage() {
   }, [session]);
 
   function startGame(mode: typeof gameMode, code?: string) {
-    if (code !== undefined && !getStoredToken()) {
-      setNotice('Sign in to play online.');
+    if (mode === 'random' && !getStoredToken()) {
+      setNotice('Sign in to play random match.');
       return;
     }
     setGameMode(mode);
