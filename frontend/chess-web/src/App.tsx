@@ -240,7 +240,7 @@ function DashboardPage() {
   const [strategyLog, setStrategyLog] = useState<{ moveNo: number; mode: string; difficulty: string; fen: string }[]>([]);
   const [suggestedMove, setSuggestedMove] = useState<string | null>(null);
   const [suggestedEval, setSuggestedEval] = useState<string | null>(null);
-  const [roomStatus, setRoomStatus] = useState<'connecting' | 'connected' | 'offline'>('connecting');
+  const [roomStatus, setRoomStatus] = useState<'connecting' | 'connected' | 'offline'>('offline');
   const [session, setSession] = useState<{ code: string; preference: string } | null>(null);
   const [state, setState] = useState<RoomState | null>(null);
   const [notice, setNotice] = useState('');
