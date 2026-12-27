@@ -232,21 +232,62 @@ function DashboardPage() {
   const isOwner = isOwnerRole(user?.role);
   const [fen, setFen] = useState('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
   const [externalFen, setExternalFen] = useState<string | null>(null);
-  const [roomId, setRoomId] = useState('demo-room');
-  const [joinCode, setJoinCode] = useState('');
+  const [roomId, setRoomId] = useState(() => {
+    try {
+      const saved = localStorage.getItem('chess_join_code');
+      return saved || 'demo-room';
+    } catch {
+      return 'demo-room';
+    }
+  });
+  const [joinCode, setJoinCode] = useState(() => {
+    try {
+      return localStorage.getItem('chess_join_code') || '';
+    } catch {
+      return '';
+    }
+  });
   const [gameMode, setGameMode] = useState<'ai' | 'friend' | 'random'>('friend');
   const [aiDifficulty, setAiDifficulty] = useState<'easy' | 'medium' | 'hard' | 'insane' | 'unbeatable'>('easy');
   const [playerColor, setPlayerColor] = useState<'w' | 'b'>('w');
   const [strategyLog, setStrategyLog] = useState<{ moveNo: number; mode: string; difficulty: string; fen: string }[]>([]);
   const [suggestedMove, setSuggestedMove] = useState<string | null>(null);
   const [suggestedEval, setSuggestedEval] = useState<string | null>(null);
-  const [roomStatus, setRoomStatus] = useState<'connecting' | 'connected' | 'offline'>('offline');
-  const [session, setSession] = useState<{ code: string; preference: string } | null>(null);
+  const [session, setSession] = useState<{ code: string; preference: string } | null>(() => {
+    try {
+      if (!getStoredToken()) return null;
+      const raw = localStorage.getItem('chess_active_session');
+      return raw ? (JSON.parse(raw) as { code: string; preference: string }) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [roomStatus, setRoomStatus] = useState<'connecting' | 'connected' | 'offline'>(() =>
+    session ? 'connecting' : 'offline',
+  );
   const [state, setState] = useState<RoomState | null>(null);
   const [notice, setNotice] = useState('');
   const send = useRef<(san: string) => void>(() => {});
   const online = session !== null;
   const [saved, setSaved] = useState(0);
+
+  useEffect(() => {
+    try {
+      if (joinCode) localStorage.setItem('chess_join_code', joinCode);
+      else localStorage.removeItem('chess_join_code');
+    } catch {
+      // ignore storage errors
+    }
+  }, [joinCode]);
+
+  useEffect(() => {
+    try {
+      if (session) localStorage.setItem('chess_active_session', JSON.stringify(session));
+      else localStorage.removeItem('chess_active_session');
+    } catch {
+      // ignore storage errors
+    }
+  }, [session]);
 
   useEffect(() => {
     if (!session) return;
