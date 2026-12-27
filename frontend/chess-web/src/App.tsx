@@ -313,8 +313,11 @@ function DashboardPage() {
       : `${API_BASE}/hubs/game?guestId=${encodeURIComponent(guestId)}`;
     const connection = new signalR.HubConnectionBuilder()
       .withUrl(hubUrl, token ? { accessTokenFactory: () => token } : {})
-      .withAutomaticReconnect()
+      .withAutomaticReconnect([0, 1000, 2000, 5000, 10000])
+      .configureLogging(signalR.LogLevel.Warning)
       .build();
+    connection.serverTimeoutInMilliseconds = 60000;
+    connection.keepAliveIntervalInMilliseconds = 15000;
 
     function update(snapshot: RoomState) {
       if (!active || snapshot.roomCode !== code || snapshot.version < version) return;
