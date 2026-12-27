@@ -26,18 +26,27 @@ void main() {
     });
     try {
       await client.start();
-      await client.invoke('FindRandomMatch');
+      await client.invoke('Search', args: [100, 5, 30, '']);
       final code = await room.future;
       final join = await client.invoke('EnterGame', args: [code, 'w']) as Map;
-      if (join['assignedColor'] != 'b') throw StateError('Wrong color');
+      final black = join['assignedColor'] == 'b';
       stdout.writeln('MOBILE_READY');
-      final state = await first.future;
-      final game = Chess.fromFEN(state['boardFen']);
-      final move = game
-          .moves({'square': 'e7', 'verbose': true})
-          .firstWhere((m) => m['to'] == 'e5');
-      await client.invoke('Play', args: [code, 'b', move['san'] as String, 2]);
-      if ((await end.future)['gameStatus'] != 'Black wins') {
+      if (black) {
+        final state = await first.future;
+        final game = Chess.fromFEN(state['boardFen']);
+        final move = game
+            .moves({'square': 'e7', 'verbose': true})
+            .firstWhere((m) => m['to'] == 'e5');
+        await client.invoke(
+          'Play',
+          args: [code, 'b', move['san'] as String, 2],
+        );
+      } else {
+        await Future.delayed(const Duration(milliseconds: 3200));
+        await client.invoke('Play', args: [code, 'w', 'e4', 1]);
+      }
+      if ((await end.future)['gameStatus'] !=
+          (black ? 'Black wins' : 'White wins')) {
         throw StateError('Wrong result');
       }
     } finally {

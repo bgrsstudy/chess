@@ -46,14 +46,14 @@ public sealed class AiPermissionTests
     }
 
     [Fact]
-    public async Task Test1_OwnerJoinsHumanVsHuman_DeveloperPanelAvailable()
+    public async Task Test1_OwnerJoinsHumanVsHuman_DeveloperPanelDenied()
     {
         await using var db = CreateInMemoryDb();
         var (owner, _) = await SeedUsersAsync(db);
         var permissions = new AiPermissionService(db);
 
         var decision = await permissions.CanAccessDeveloperPanelAsync(owner.Id, GameMode.HumanVsHuman);
-        Assert.True(decision.Allowed);
+        Assert.False(decision.Allowed);
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public sealed class AiPermissionTests
         var permissions = new AiPermissionService(db);
         var ai = new AiAnalysisService();
 
-        var decision = await permissions.CanAnalyzeInGameAsync(owner.Id, GameMode.HumanVsHuman);
+        var decision = await permissions.CanAnalyzeInGameAsync(owner.Id, GameMode.Practice);
         Assert.True(decision.Allowed);
 
         var result = await ai.AnalyzePositionAsync("startpos");
@@ -116,7 +116,7 @@ public sealed class AiPermissionTests
         var permissions = new AiPermissionService(db);
         var ai = new AiAnalysisService();
 
-        var decision = await permissions.CanExplainWithNemotronAsync(owner.Id, GameMode.HumanVsHuman);
+        var decision = await permissions.CanExplainWithNemotronAsync(owner.Id, GameMode.Practice);
         Assert.True(decision.Allowed);
 
         var result = await ai.ExplainPositionAsync("startpos", "Why is e4 strong?");

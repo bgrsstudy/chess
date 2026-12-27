@@ -22,11 +22,68 @@ namespace Chess.Infrastructure.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Chess.Domain.Entities.Category", b =>
+                {
+                    b.Property<int>("Stake")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Prize")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Stake");
+
+                    b.ToTable("Category");
+
+                    b.HasData(
+                        new
+                        {
+                            Stake = 0,
+                            Enabled = true,
+                            Prize = 0
+                        },
+                        new
+                        {
+                            Stake = 100,
+                            Enabled = true,
+                            Prize = 200
+                        },
+                        new
+                        {
+                            Stake = 200,
+                            Enabled = true,
+                            Prize = 400
+                        },
+                        new
+                        {
+                            Stake = 500,
+                            Enabled = true,
+                            Prize = 1000
+                        },
+                        new
+                        {
+                            Stake = 1000,
+                            Enabled = true,
+                            Prize = 2000
+                        },
+                        new
+                        {
+                            Stake = 5000,
+                            Enabled = true,
+                            Prize = 10000
+                        });
+                });
+
             modelBuilder.Entity("Chess.Domain.Entities.GameRoom", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid")
                         .HasColumnName("id");
+
+                    b.Property<long>("BlackMs")
+                        .HasColumnType("bigint");
 
                     b.Property<Guid?>("BlackPlayerId")
                         .HasColumnType("uuid")
@@ -48,15 +105,52 @@ namespace Chess.Infrastructure.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("current_fen");
 
+                    b.Property<string>("CurrentTurn")
+                        .IsRequired()
+                        .HasMaxLength(1)
+                        .HasColumnType("character varying(1)")
+                        .HasColumnName("current_turn");
+
+                    b.Property<int>("FastMoves")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("GameStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("game_status");
+
+                    b.Property<int>("Minutes")
+                        .HasColumnType("integer");
+
                     b.Property<string>("Mode")
                         .IsRequired()
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("mode");
 
+                    b.Property<string>("MoveHistory")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("move_history");
+
+                    b.Property<int?>("Stake")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("Tick")
+                        .HasColumnType("timestamp with time zone");
+
                     b.Property<DateTimeOffset>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at_utc");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.Property<long>("WhiteMs")
+                        .HasColumnType("bigint");
 
                     b.Property<Guid?>("WhitePlayerId")
                         .HasColumnType("uuid")
@@ -69,6 +163,84 @@ namespace Chess.Infrastructure.Migrations
                         .HasDatabaseName("ix_game_rooms_code");
 
                     b.ToTable("game_rooms", (string)null);
+                });
+
+            modelBuilder.Entity("Chess.Domain.Entities.Journal", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("At")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Delta")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Detail")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("Player")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Key");
+
+                    b.HasIndex("Player", "At");
+
+                    b.ToTable("Journal");
+                });
+
+            modelBuilder.Entity("Chess.Domain.Entities.Seat", b =>
+                {
+                    b.Property<Guid>("Player")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Connection")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("Joined")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Minutes")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTimeOffset?>("Offline")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Ping")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Prize")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Rating")
+                        .HasColumnType("integer");
+
+                    b.Property<bool>("Ready")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("Rematch")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Room")
+                        .HasColumnType("text");
+
+                    b.Property<DateTimeOffset>("Seen")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("Stake")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("Ticket")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Player");
+
+                    b.HasIndex("Room");
+
+                    b.ToTable("Seat");
                 });
 
             modelBuilder.Entity("Chess.Domain.Entities.SystemHealthRecord", b =>
@@ -118,9 +290,48 @@ namespace Chess.Infrastructure.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<byte[]>("AvatarImageCompressed")
+                        .HasColumnType("bytea")
+                        .HasColumnName("avatar_image_compressed");
+
+                    b.Property<string>("AvatarKey")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("avatar_key");
+
+                    b.Property<int>("BestWinStreak")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("best_win_streak");
+
+                    b.Property<int>("Coins")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1500)
+                        .HasColumnName("coins");
+
+                    b.Property<int>("ComputerGamesPlayed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("computer_games_played");
+
+                    b.Property<int>("ComputerGamesWon")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("computer_games_won");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at_utc");
+
+                    b.Property<int>("CurrentWinStreak")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("current_win_streak");
 
                     b.Property<string>("DisplayName")
                         .IsRequired()
@@ -134,6 +345,24 @@ namespace Chess.Infrastructure.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("email");
 
+                    b.Property<int>("GamesPlayed")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("games_played");
+
+                    b.Property<int>("GamesWon")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("games_won");
+
+                    b.Property<int>("Gems")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(10)
+                        .HasColumnName("gems");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean")
                         .HasColumnName("is_active");
@@ -141,6 +370,11 @@ namespace Chess.Infrastructure.Migrations
                     b.Property<bool>("IsEmailVerified")
                         .HasColumnType("boolean")
                         .HasColumnName("is_email_verified");
+
+                    b.Property<DateOnly?>("LastRewardDay")
+                        .IsConcurrencyToken()
+                        .HasColumnType("date")
+                        .HasColumnName("last_reward_day");
 
                     b.Property<string>("NormalizedEmail")
                         .IsRequired()
@@ -159,6 +393,12 @@ namespace Chess.Infrastructure.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("role");
 
+                    b.Property<int>("Stars")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("stars");
+
                     b.Property<DateTimeOffset>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at_utc");
@@ -169,7 +409,10 @@ namespace Chess.Infrastructure.Migrations
                         .IsUnique()
                         .HasDatabaseName("ix_users_normalized_email");
 
-                    b.ToTable("users", (string)null);
+                    b.ToTable("users", null, t =>
+                        {
+                            t.HasCheckConstraint("coins_positive", "coins >= 0");
+                        });
                 });
 #pragma warning restore 612, 618
         }

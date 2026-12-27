@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.SignalR;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using System.Text;
@@ -83,7 +84,10 @@ builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 
 // SignalR
-builder.Services.AddSignalR();
+builder.Services.AddSignalR(options => options.AddFilter(new GameRateFilter()));
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<Arena>();
+builder.Services.AddHostedService<ArenaWorker>();
 
 // OpenAPI / Swagger
 builder.Services.AddEndpointsApiExplorer();
@@ -376,7 +380,8 @@ app.MapPost("/api/rewards/claim", async (
     if (entity.LastRewardDay is null || entity.LastRewardDay < today)
     {
         entity.LastRewardDay = today;
-        entity.Coins += 200;
+        entity.Coins = checked(entity.Coins + 200);
+        db.Set<Chess.Domain.Entities.Journal>().Add(new() { Key = $"daily:{entity.Id}:{today:yyyyMMdd}", Player = entity.Id, Delta = 200 });
     }
     entity.UpdatedAtUtc = DateTimeOffset.UtcNow;
     try { await db.SaveChangesAsync(ct); }
@@ -465,8 +470,9 @@ app.MapPost("/api/games/{roomId}/ai/explain", async (
 }).RequireAuthorization();
 
 // SignalR hub
+app.MapArena();
 app.MapPlayerGames();
-app.MapHub<GameHub>("/hubs/game");
+app.MapHub<GameHub>("/hubs/game", options => options.CloseOnAuthenticationExpiration = true);
 
 app.Run();
 

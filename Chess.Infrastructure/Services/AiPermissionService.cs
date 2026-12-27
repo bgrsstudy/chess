@@ -35,12 +35,8 @@ public sealed class AiPermissionService : IAiPermissionService
         if (user is null)
             return new AiPermissionDecision(false, "User not found.");
 
-        if (mode == GameMode.HumanVsHuman)
-        {
-            return user.Role == UserRole.Owner
-                ? new AiPermissionDecision(true, "Owner developer access granted.")
-                : new AiPermissionDecision(false, "Developer AI panel is restricted to OWNER in Human vs Human mode.");
-        }
+        if (mode == GameMode.HumanVsHuman || await Busy(userId.Value, ct))
+            return new(false, "No assistance during human games.");
 
         return new AiPermissionDecision(user.Role == UserRole.Owner, user.Role == UserRole.Owner
             ? "Owner access granted."
@@ -64,13 +60,15 @@ public sealed class AiPermissionService : IAiPermissionService
         if (user is null)
             return new AiPermissionDecision(false, "User not found.");
 
-        if (mode is GameMode.HumanVsAi or GameMode.Practice)
-            return new AiPermissionDecision(true, "AI assistance is permitted in practice and Human vs AI modes.");
-
-        return user.Role == UserRole.Owner
-            ? new AiPermissionDecision(true, "Owner developer analysis permitted in Human vs Human mode.")
-            : new AiPermissionDecision(false, "AI analysis is forbidden for players during Human vs Human games.");
+        if (mode == GameMode.HumanVsHuman || await Busy(userId.Value, ct))
+            return new(false, "No assistance during human games.");
+        return new(mode is GameMode.Practice or GameMode.HumanVsAi, "Training only.");
     }
+
+    private async Task<bool> Busy(Guid id, CancellationToken ct) =>
+        await _dbContext.Set<Chess.Domain.Entities.Seat>().AnyAsync(s => s.Player == id, ct) ||
+        await _dbContext.GameRooms.AnyAsync(r => r.Mode == GameMode.HumanVsHuman && r.GameStatus == "InProgress" &&
+            (r.WhitePlayerId == id || r.BlackPlayerId == id), ct);
 
     public Task<AiPermissionDecision> CanExplainWithNemotronAsync(
         Guid? userId,

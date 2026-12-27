@@ -28,11 +28,15 @@ public class OnlinePlayTests
         await using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
             builder.ConfigureKestrel(options => options.Listen(System.Net.IPAddress.Loopback, 0)).ConfigureServices(services =>
             {
+                if (Environment.GetEnvironmentVariable("CHESS_ISOLATED_PG") == "1" &&
+                    Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection")?.StartsWith("Host=127.0.0.1;") == true) return;
                 services.RemoveAll<IDbContextOptionsConfiguration<ChessDbContext>>();
                 services.AddDbContext<ChessDbContext>(options => options.UseInMemoryDatabase(dbName));
             }));
         factory.UseKestrel(0);
         using var client = factory.CreateClient();
+        using (var scope = factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<ChessDbContext>().Database.EnsureCreatedAsync();
         var root = Path.GetFullPath("../../../../", AppContext.BaseDirectory);
         using var process = Process.Start(new ProcessStartInfo("node")
         {

@@ -17,6 +17,15 @@ public sealed class ChessDbContext : DbContext, IChessDbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<Category>().HasKey(c => c.Stake);
+        modelBuilder.Entity<Category>().Property(c => c.Stake).ValueGeneratedNever();
+        modelBuilder.Entity<Category>().HasData(new[] {0,100,200,500,1000,5000}
+            .Select(s => new Category { Stake = s, Prize = 2*s }));
+        modelBuilder.Entity<Seat>().HasKey(s => s.Player);
+        modelBuilder.Entity<Seat>().HasIndex(s => s.Room);
+        modelBuilder.Entity<Journal>().HasKey(j => j.Key);
+        modelBuilder.Entity<Journal>().HasIndex(j => new { j.Player, j.At });
+        modelBuilder.Entity<User>().Property(u => u.LastRewardDay).IsConcurrencyToken();
 
         modelBuilder.Entity<SystemHealthRecord>(entity =>
         {
@@ -58,7 +67,7 @@ public sealed class ChessDbContext : DbContext, IChessDbContext
 
         modelBuilder.Entity<User>(entity =>
         {
-            entity.ToTable("users");
+            entity.ToTable("users", t => t.HasCheckConstraint("coins_positive", "coins >= 0"));
             entity.HasKey(e => e.Id);
             entity.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
             entity.Property(e => e.Email).HasColumnName("email").HasMaxLength(256).IsRequired();
@@ -75,7 +84,7 @@ public sealed class ChessDbContext : DbContext, IChessDbContext
             entity.Property(e => e.ComputerGamesPlayed).HasColumnName("computer_games_played").HasDefaultValue(0);
             entity.Property(e => e.ComputerGamesWon).HasColumnName("computer_games_won").HasDefaultValue(0);
             entity.Property(e => e.LastRewardDay).HasColumnName("last_reward_day").IsConcurrencyToken();
-            entity.Property(e => e.Coins).HasColumnName("coins").HasDefaultValue(1500);
+            entity.Property(e => e.Coins).HasColumnName("coins").HasDefaultValue(1500).ValueGeneratedNever().IsConcurrencyToken();
             entity.Property(e => e.Gems).HasColumnName("gems").HasDefaultValue(10);
             entity.Property(e => e.Stars).HasColumnName("stars").HasDefaultValue(1);
             entity.Property(e => e.AvatarKey).HasColumnName("avatar_key").HasMaxLength(64);

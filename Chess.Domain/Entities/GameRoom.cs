@@ -5,6 +5,12 @@ namespace Chess.Domain.Entities;
 
 public sealed class GameRoom : BaseEntity
 {
+    public int? Stake { get; set; }
+    public int Minutes { get; set; }
+    public long WhiteMs { get; set; }
+    public long BlackMs { get; set; }
+    public DateTimeOffset? Tick { get; set; }
+    public int FastMoves { get; set; }
     public const string InitialFen = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
 
     public string Code { get; set; } = string.Empty;

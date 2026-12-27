@@ -7,23 +7,40 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace Chess.API.Hubs;
 
+public sealed class GameRateFilter : IHubFilter
+{
+    private sealed class Window
+    {
+        public long Start = Environment.TickCount64;
+        public int Count;
+    }
+
+    public ValueTask<object?> InvokeMethodAsync(HubInvocationContext call,
+        Func<HubInvocationContext, ValueTask<object?>> next)
+    {
+        var items = call.Context.Items;
+        if (!items.TryGetValue(this, out var existing)) items[this] = existing = new Window();
+        var window = (Window)existing!;
+        var now = Environment.TickCount64;
+        if (now - window.Start >= 1000)
+        {
+            window.Start = now;
+            window.Count = 0;
+        }
+        if (++window.Count > 25) throw new HubException("Too many requests.");
+        return next(call);
+    }
+}
+
 public sealed class GameHub : Hub
 {
-    private static readonly HashSet<int> AllowedStakes =
-    [
-        0, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000
-    ];
-
-    private static readonly Dictionary<int, Dictionary<Guid, string>> WaitingByStake = new();
-    private static readonly Dictionary<Guid, int> WaitingStakeByPlayer = new();
-    private readonly IGameRoomService _rooms;
     private Guid Player
     {
         get
         {
             if (GetAuthenticatedUserId() is Guid id) return id;
             var guestRaw = Context.GetHttpContext()?.Request.Query["guestId"].ToString();
-            if (Guid.TryParse(guestRaw, out var guestId)) return guestId;
+            if (Guid.TryParse(guestRaw, out var guestId)) return CreateDeterministicGuid("guest:" + guestId);
             return CreateDeterministicGuid(Context.ConnectionId);
         }
     }
@@ -36,109 +53,68 @@ public sealed class GameHub : Hub
     private readonly IAiPermissionService _aiPermissions;
     private readonly IAiAnalysisService _aiAnalysis;
 
-    public GameHub(IGameRoomService rooms, IAiPermissionService aiPermissions, IAiAnalysisService aiAnalysis)
+    public GameHub(Arena arena, IAiPermissionService aiPermissions, IAiAnalysisService aiAnalysis)
     {
-        _rooms = rooms;
+        _arena = arena;
         _aiPermissions = aiPermissions;
         _aiAnalysis = aiAnalysis;
     }
 
-    public override Task OnDisconnectedAsync(Exception? exception)
+    private readonly Arena _arena;
+    private Guid Identity => GetAuthenticatedUserId() ?? throw new HubException("Sign in.");
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Guid> Connections = new();
+    internal static int Online => Connections.Values.Distinct().Count();
+
+    public override Task OnConnectedAsync()
     {
-        lock (WaitingByStake)
-        {
-            if (GetAuthenticatedUserId() is Guid id && WaitingStakeByPlayer.TryGetValue(id, out var stake))
-            {
-                if (WaitingByStake.TryGetValue(stake, out var queue) && queue.GetValueOrDefault(id) == Context.ConnectionId)
-                {
-                    queue.Remove(id);
-                    WaitingStakeByPlayer.Remove(id);
-                    if (queue.Count == 0) WaitingByStake.Remove(stake);
-                }
-            }
-        }
-        return base.OnDisconnectedAsync(exception);
+        if (GetAuthenticatedUserId() is Guid id) Connections[Context.ConnectionId] = id;
+        return base.OnConnectedAsync();
+    }
+
+    public override async Task OnDisconnectedAsync(Exception? exception)
+    {
+        Connections.TryRemove(Context.ConnectionId, out _);
+        if (GetAuthenticatedUserId() != null) await _arena.Disconnect(Context.ConnectionId);
+        await base.OnDisconnectedAsync(exception);
     }
 
     [Authorize]
-    public async Task FindRandomMatch(int stake = 0)
-    {
-        if (!AllowedStakes.Contains(stake))
-            throw new HubException($"Invalid stake amount: {stake}.");
+    public Task<bool> FindRandomMatch() => _arena.Queue(Identity, Context.ConnectionId, 0, 5, 0);
 
-        var player = Player;
-        KeyValuePair<Guid, string> other;
-        lock (WaitingByStake)
-        {
-            // Remove player from any previous stake queue before queuing for the new stake.
-            if (WaitingStakeByPlayer.TryGetValue(player, out var previousStake))
-            {
-                if (WaitingByStake.TryGetValue(previousStake, out var prevQueue))
-                {
-                    prevQueue.Remove(player);
-                    if (prevQueue.Count == 0) WaitingByStake.Remove(previousStake);
-                }
-                WaitingStakeByPlayer.Remove(player);
-            }
+    [Authorize]
+    public Task<bool> Search(int stake, int minutes, int ping, string rematch) =>
+        _arena.Queue(Identity, Context.ConnectionId, stake, minutes, ping, rematch == "" ? null : rematch);
 
-            if (!WaitingByStake.TryGetValue(stake, out var queue))
-            {
-                queue = new Dictionary<Guid, string>();
-                WaitingByStake[stake] = queue;
-            }
+    [Authorize]
+    public Task<string?> Sync() => _arena.Sync(Identity, Context.ConnectionId);
 
-            if (queue.Count == 0)
-            {
-                queue[player] = Context.ConnectionId;
-                WaitingStakeByPlayer[player] = stake;
-                return;
-            }
+    [Authorize]
+    public Task<string?> CancelSearch() => _arena.Sync(Identity, Context.ConnectionId, true);
 
-            other = queue.First();
-            queue.Remove(other.Key);
-            WaitingStakeByPlayer.Remove(other.Key);
-            if (queue.Count == 0) WaitingByStake.Remove(stake);
-        }
+    [Authorize]
+    public Task<bool> Report(string code) => _arena.Report(Identity, code);
 
-        var code = Guid.NewGuid().ToString("N")[..12].ToUpperInvariant();
-        try
-        {
-            await _rooms.CreateOrJoinRoomAsync(code, other.Key, "w");
-            await _rooms.CreateOrJoinRoomAsync(code, player, "b");
-            await Clients.Clients(other.Value, Context.ConnectionId).SendAsync("MatchFound", code);
-        }
-        catch
-        {
-            await Clients.Client(other.Value).SendAsync("MatchFailed");
-            throw;
-        }
-    }
-
-    // Camera groups are separate from authenticated game rooms.
-    public Task JoinRoom(string roomCode) =>
-        Groups.AddToGroupAsync(Context.ConnectionId, "camera:" + roomCode);
+    public Task JoinRoom(string roomCode) => Groups.AddToGroupAsync(Context.ConnectionId, "camera:" + roomCode);
 
     public async Task<RoomJoinResult> EnterGame(string code, string preference)
     {
         code = code.Trim().ToUpperInvariant();
         if (!Regex.IsMatch(code, "^[A-Z0-9-]{4,32}$")) throw new HubException("Invalid room code.");
-        var joined = await _rooms.CreateOrJoinRoomAsync(code, Player, preference);
+        var joined = await _arena.Enter(Player, Context.ConnectionId, code, preference, GetAuthenticatedUserId() != null);
         if (!joined.Succeeded) throw new HubException("Room is full.");
         await Groups.AddToGroupAsync(Context.ConnectionId, "game:" + code);
-        var state = await _rooms.GetRoomAsync(code);
-        await Clients.OthersInGroup("game:" + code).SendAsync("GameState", state);
-        return joined with { State = state };
+        await Clients.OthersInGroup("game:" + code).SendAsync("GameState", joined.State);
+        return joined;
     }
 
     public async Task<GameRoomSnapshot> Play(string code, string color, string san, int version)
     {
-        var result = await _rooms.SubmitMoveAsync(code, Player, color, san, version);
-        if (!result.Succeeded || result.State is null)
-            throw new HubException(result.Error ?? "Move rejected.");
-        await Clients.OthersInGroup("game:" + result.State.RoomCode).SendAsync("GameState", result.State);
-        return result.State;
+        var state = await _arena.Play(Player, Context.ConnectionId, GetAuthenticatedUserId() != null,
+            code.Trim().ToUpperInvariant(), color, san, version);
+        await Clients.OthersInGroup("game:" + state.RoomCode).SendAsync("GameState", state);
+        return state;
     }
-
     [Authorize]
     public async Task SendCameraFrame(string roomCode, string dataUrl)
     {
