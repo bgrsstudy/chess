@@ -68,7 +68,7 @@ public sealed class ArenaTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task PrivateGameRejectsOutsidersIllegalMovesAndDeveloperBypass()
+    public async Task PrivateGameEnforcesLegalMovesAndOwnerOnlyAssistance()
     {
         await Start();
         await Assert.ThrowsAsync<HubException>(()=>Service.Enter(Guid.NewGuid(),"x",code,"w",true));
@@ -76,7 +76,12 @@ public sealed class ArenaTests : IAsyncLifetime
         await Assert.ThrowsAsync<HubException>(()=>Move(black,"e5",1));
         await Assert.ThrowsAsync<HubException>(()=>Move(white,"e5",1));
         await Assert.ThrowsAsync<HubException>(()=>Service.Play(white,white.ToString(),true,code,"b","e4",1));
-        Assert.False((await AiPermissionTests.Permissions(db).CanAnalyzeInGameAsync(a,GameMode.Practice)).Allowed);
+        var permissions = AiPermissionTests.Permissions(db);
+        Assert.True((await permissions.CanAnalyzeInGameAsync(a, GameMode.HumanVsHuman)).Allowed);
+        Assert.True((await permissions.CanExplainWithNemotronAsync(a, GameMode.HumanVsHuman)).Allowed);
+        Assert.True((await permissions.CanConfigureAiAsync(a)).Allowed);
+        Assert.False((await permissions.CanAnalyzeInGameAsync(b, GameMode.HumanVsHuman)).Allowed);
+        Assert.False((await permissions.CanExplainWithNemotronAsync(b, GameMode.Practice)).Allowed);
         var move = await Move(white,"e4",1);
         Assert.Equal(move.Version,(await Move(white,"e4",1)).Version);
         await Assert.ThrowsAsync<HubException>(()=>Move(white,"d4",1));

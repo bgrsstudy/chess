@@ -51,14 +51,16 @@ public sealed class AiPermissionTests
     }
 
     [Fact]
-    public async Task Test1_OwnerJoinsHumanVsHuman_DeveloperPanelDenied()
+    public async Task Test1_VerifiedOwnerHasAssistantInHumanGames()
     {
         await using var db = CreateInMemoryDb();
         var (owner, _) = await SeedUsersAsync(db);
         var permissions = Permissions(db);
 
         var decision = await permissions.CanAccessDeveloperPanelAsync(owner.Id, GameMode.HumanVsHuman);
-        Assert.False(decision.Allowed);
+        Assert.True(decision.Allowed);
+        Assert.True((await permissions.CanExplainWithNemotronAsync(owner.Id, GameMode.HumanVsHuman)).Allowed);
+        Assert.False((await permissions.CanAnalyzeInGameAsync(owner.Id, (GameMode)99)).Allowed);
     }
 
     [Fact]

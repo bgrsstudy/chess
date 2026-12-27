@@ -32,19 +32,13 @@ public sealed class AiPermissionService(ChessDbContext db, IOptions<OwnerSetupOp
         Guid? userId, GameMode mode, CancellationToken ct = default)
     {
         if (userId is not Guid id) return new(false, "Authentication required.");
-        if (mode is not (GameMode.Practice or GameMode.HumanVsAi))
-            return new(false, "No assistance during human games.");
+        if (!Enum.IsDefined(mode)) return new(false, "Unknown game mode.");
 
         // Recheck the current account even for a long-lived SignalR connection.
         var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id, ct);
         if (user == null || !IsAssistantOwner(user, owner.Value))
             return new(false, "Assistant access is restricted to the verified owner.");
 
-        if (await db.Set<Seat>().AnyAsync(s => s.Player == id, ct) ||
-            await db.GameRooms.AnyAsync(r => r.Mode == GameMode.HumanVsHuman &&
-                r.GameStatus == "InProgress" && (r.WhitePlayerId == id || r.BlackPlayerId == id), ct))
-            return new(false, "No assistance while queued or playing a human opponent.");
-
-        return new(true, "Owner training access granted.");
+        return new(true, "Verified owner assistant access granted.");
     }
 }
