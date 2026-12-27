@@ -95,7 +95,13 @@ public sealed class GameHub : Hub
     [Authorize]
     public Task<bool> Report(string code) => _arena.Report(Identity, code);
 
-    public Task JoinRoom(string roomCode) => Groups.AddToGroupAsync(Context.ConnectionId, "camera:" + roomCode);
+    [Authorize]
+    public async Task JoinRoom(string roomCode)
+    {
+        var decision = await _aiPermissions.CanConfigureAiAsync(Identity, Context.ConnectionAborted);
+        if (!decision.Allowed) throw new HubException(decision.Reason);
+        await Groups.AddToGroupAsync(Context.ConnectionId, "camera:" + roomCode);
+    }
 
     public async Task<RoomJoinResult> EnterGame(string code, string preference)
     {

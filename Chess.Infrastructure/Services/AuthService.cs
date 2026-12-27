@@ -156,6 +156,7 @@ public sealed class AuthService : IAuthService
         return CryptographicOperations.FixedTimeEquals(actual, expected);
     }
 
-    private static AuthenticatedUser ToDto(User user)
-        => new(user.Id, user.Email, user.DisplayName, user.Role, user.IsEmailVerified);
+    private AuthenticatedUser ToDto(User user)
+        => new(user.Id, user.Email, user.DisplayName, user.Role, user.IsEmailVerified,
+            AiPermissionService.IsAssistantOwner(user, _ownerOptions));
 }

@@ -1,96 +1,50 @@
 using Chess.Application.Common.Interfaces;
+using Chess.Application.Common.Options;
+using Chess.Domain.Entities;
 using Chess.Domain.Enums;
 using Chess.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Chess.Infrastructure.Services;
 
-/// <summary>
-/// Server-side AI permission service. Always verifies the authenticated user's
-/// account ID and role from the database; never trusts client-supplied emails or flags.
-/// </summary>
-public sealed class AiPermissionService : IAiPermissionService
+public sealed class AiPermissionService(ChessDbContext db, IOptions<OwnerSetupOptions> owner)
+    : IAiPermissionService
 {
-    private readonly ChessDbContext _dbContext;
+    internal static bool IsAssistantOwner(User user, OwnerSetupOptions options) =>
+        user.IsActive && user.IsEmailVerified && user.Role == UserRole.Owner &&
+        !string.IsNullOrWhiteSpace(options.Email) &&
+        string.Equals(user.Email.Trim(), options.Email.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    public AiPermissionService(ChessDbContext dbContext)
-    {
-        _dbContext = dbContext;
-    }
-
-    public async Task<AiPermissionDecision> CanAccessDeveloperPanelAsync(
-        Guid? userId,
-        GameMode mode,
-        CancellationToken ct = default)
-    {
-        if (userId is null)
-            return new AiPermissionDecision(false, "Authentication required.");
-
-        var user = await _dbContext.Users
-            .AsNoTracking()
-            .Where(u => u.Id == userId.Value && u.IsActive)
-            .Select(u => new { u.Role })
-            .FirstOrDefaultAsync(ct);
-
-        if (user is null)
-            return new AiPermissionDecision(false, "User not found.");
-
-        if (mode == GameMode.HumanVsHuman || await Busy(userId.Value, ct))
-            return new(false, "No assistance during human games.");
-
-        return new AiPermissionDecision(user.Role == UserRole.Owner, user.Role == UserRole.Owner
-            ? "Owner access granted."
-            : "Developer panel is restricted to OWNER.");
-    }
-
-    public async Task<AiPermissionDecision> CanAnalyzeInGameAsync(
-        Guid? userId,
-        GameMode mode,
-        CancellationToken ct = default)
-    {
-        if (userId is null)
-            return new AiPermissionDecision(false, "Authentication required.");
-
-        var user = await _dbContext.Users
-            .AsNoTracking()
-            .Where(u => u.Id == userId.Value && u.IsActive)
-            .Select(u => new { u.Role })
-            .FirstOrDefaultAsync(ct);
-
-        if (user is null)
-            return new AiPermissionDecision(false, "User not found.");
-
-        if (mode == GameMode.HumanVsHuman || await Busy(userId.Value, ct))
-            return new(false, "No assistance during human games.");
-        return new(mode is GameMode.Practice or GameMode.HumanVsAi, "Training only.");
-    }
-
-    private async Task<bool> Busy(Guid id, CancellationToken ct) =>
-        await _dbContext.Set<Chess.Domain.Entities.Seat>().AnyAsync(s => s.Player == id, ct) ||
-        await _dbContext.GameRooms.AnyAsync(r => r.Mode == GameMode.HumanVsHuman && r.GameStatus == "InProgress" &&
-            (r.WhitePlayerId == id || r.BlackPlayerId == id), ct);
-
-    public Task<AiPermissionDecision> CanExplainWithNemotronAsync(
-        Guid? userId,
-        GameMode mode,
-        CancellationToken ct = default)
+    public Task<AiPermissionDecision> CanAccessDeveloperPanelAsync(
+        Guid? userId, GameMode mode, CancellationToken ct = default)
         => CanAnalyzeInGameAsync(userId, mode, ct);
 
-    public async Task<AiPermissionDecision> CanConfigureAiAsync(
-        Guid? userId,
-        CancellationToken ct = default)
+    public Task<AiPermissionDecision> CanExplainWithNemotronAsync(
+        Guid? userId, GameMode mode, CancellationToken ct = default)
+        => CanAnalyzeInGameAsync(userId, mode, ct);
+
+    public Task<AiPermissionDecision> CanConfigureAiAsync(
+        Guid? userId, CancellationToken ct = default)
+        => CanAnalyzeInGameAsync(userId, GameMode.Practice, ct);
+
+    public async Task<AiPermissionDecision> CanAnalyzeInGameAsync(
+        Guid? userId, GameMode mode, CancellationToken ct = default)
     {
-        if (userId is null)
-            return new AiPermissionDecision(false, "Authentication required.");
+        if (userId is not Guid id) return new(false, "Authentication required.");
+        if (mode is not (GameMode.Practice or GameMode.HumanVsAi))
+            return new(false, "No assistance during human games.");
 
-        var role = await _dbContext.Users
-            .AsNoTracking()
-            .Where(u => u.Id == userId.Value && u.IsActive)
-            .Select(u => (UserRole?)u.Role)
-            .FirstOrDefaultAsync(ct);
+        // Recheck the current account even for a long-lived SignalR connection.
+        var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id, ct);
+        if (user == null || !IsAssistantOwner(user, owner.Value))
+            return new(false, "Assistant access is restricted to the verified owner.");
 
-        return role == UserRole.Owner
-            ? new AiPermissionDecision(true, "Owner AI configuration access granted.")
-            : new AiPermissionDecision(false, "Only OWNER can modify AI configuration.");
+        if (await db.Set<Seat>().AnyAsync(s => s.Player == id, ct) ||
+            await db.GameRooms.AnyAsync(r => r.Mode == GameMode.HumanVsHuman &&
+                r.GameStatus == "InProgress" && (r.WhitePlayerId == id || r.BlackPlayerId == id), ct))
+            return new(false, "No assistance while queued or playing a human opponent.");
+
+        return new(true, "Owner training access granted.");
     }
 }

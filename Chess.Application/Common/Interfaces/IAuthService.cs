@@ -7,7 +7,8 @@ public sealed record AuthenticatedUser(
     string Email,
     string DisplayName,
     UserRole Role,
-    bool IsEmailVerified);
+    bool IsEmailVerified,
+    bool CanUseAssistant);
 
 public sealed record AuthResult(
     bool Succeeded,

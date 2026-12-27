@@ -18,6 +18,11 @@ const account = (path, method = 'GET', payload) => fetch(url + '/api/' + path, {
   body: JSON.stringify(payload),
 });
 assert.equal((await fetch(url + '/api/player/games')).status, 401);
+assert.equal((await (await account('auth/me')).json()).canUseAssistant, false);
+for (const action of ['analyze', 'explain']) {
+  const result = await account('games/practice/ai/' + action, 'POST', { mode: 2, fen: 'startpos' });
+  assert.equal(result.status, 403);
+}
 const before = await (await account('profile')).json();
 for (let i = 0; i < 2; i++) {
   const reward = await account('rewards/claim', 'POST', {coins: 9000});
@@ -45,6 +50,9 @@ const outsider = new HubConnectionBuilder().withUrl(url+'/hubs/game', { accessTo
 let leaked = false;
 outsider.on('GameState',()=>{ leaked=true; });
 await outsider.start();
+await assert.rejects(outsider.invoke('RequestDeveloperAnalysis', 'practice', 2, 'startpos'), /Forbidden/);
+await assert.rejects(outsider.invoke('RequestNemotronExplanation', 'practice', 2, 'startpos', 'Why?'), /Forbidden/);
+await assert.rejects(outsider.invoke('JoinRoom', 'CAM1'), /restricted/);
 await assert.rejects(outsider.invoke('Search',5000,5,40,''));
 await outsider.invoke('Search',200,5,40,'');
 await assert.rejects(outsider.invoke('Search',200,5,40,''));

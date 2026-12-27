@@ -28,7 +28,7 @@ public sealed class ArenaTests : IAsyncLifetime
     public async Task InitializeAsync()
     {
         await db.Database.EnsureCreatedAsync();
-        db.Users.AddRange(new User { Id = a, Role = UserRole.Owner }, new User { Id = b });
+        db.Users.AddRange(new User { Id = a, Role = UserRole.Owner, Email = "owner@chess.local", IsEmailVerified = true }, new User { Id = b });
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
     }
@@ -76,7 +76,7 @@ public sealed class ArenaTests : IAsyncLifetime
         await Assert.ThrowsAsync<HubException>(()=>Move(black,"e5",1));
         await Assert.ThrowsAsync<HubException>(()=>Move(white,"e5",1));
         await Assert.ThrowsAsync<HubException>(()=>Service.Play(white,white.ToString(),true,code,"b","e4",1));
-        Assert.False((await new AiPermissionService(db).CanAnalyzeInGameAsync(a,GameMode.Practice)).Allowed);
+        Assert.False((await AiPermissionTests.Permissions(db).CanAnalyzeInGameAsync(a,GameMode.Practice)).Allowed);
         var move = await Move(white,"e4",1);
         Assert.Equal(move.Version,(await Move(white,"e4",1)).Version);
         await Assert.ThrowsAsync<HubException>(()=>Move(white,"d4",1));

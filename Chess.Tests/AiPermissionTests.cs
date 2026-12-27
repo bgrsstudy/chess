@@ -1,3 +1,5 @@
+using Chess.Application.Common.Options;
+using Microsoft.Extensions.Options;
 using Chess.Domain.Entities;
 using Chess.Domain.Enums;
 using Chess.Infrastructure.Persistence;
@@ -8,6 +10,9 @@ namespace Chess.Tests;
 
 public sealed class AiPermissionTests
 {
+    internal static AiPermissionService Permissions(ChessDbContext db, string email = "Owner@chess.local")
+        => new(db, Options.Create(new OwnerSetupOptions { Email = email }));
+
     private static ChessDbContext CreateInMemoryDb()
     {
         var options = new DbContextOptionsBuilder<ChessDbContext>()
@@ -50,7 +55,7 @@ public sealed class AiPermissionTests
     {
         await using var db = CreateInMemoryDb();
         var (owner, _) = await SeedUsersAsync(db);
-        var permissions = new AiPermissionService(db);
+        var permissions = Permissions(db);
 
         var decision = await permissions.CanAccessDeveloperPanelAsync(owner.Id, GameMode.HumanVsHuman);
         Assert.False(decision.Allowed);
@@ -61,7 +66,7 @@ public sealed class AiPermissionTests
     {
         await using var db = CreateInMemoryDb();
         var (_, player) = await SeedUsersAsync(db);
-        var permissions = new AiPermissionService(db);
+        var permissions = Permissions(db);
 
         var decision = await permissions.CanAccessDeveloperPanelAsync(player.Id, GameMode.HumanVsHuman);
         Assert.False(decision.Allowed);
@@ -72,7 +77,7 @@ public sealed class AiPermissionTests
     {
         await using var db = CreateInMemoryDb();
         var (_, player) = await SeedUsersAsync(db);
-        var permissions = new AiPermissionService(db);
+        var permissions = Permissions(db);
 
         var decision = await permissions.CanAnalyzeInGameAsync(player.Id, GameMode.HumanVsHuman);
         Assert.False(decision.Allowed);
@@ -83,7 +88,7 @@ public sealed class AiPermissionTests
     {
         await using var db = CreateInMemoryDb();
         var (_, player) = await SeedUsersAsync(db);
-        var permissions = new AiPermissionService(db);
+        var permissions = Permissions(db);
 
         var analysisDecision = await permissions.CanAnalyzeInGameAsync(player.Id, GameMode.HumanVsHuman);
         var explainDecision = await permissions.CanExplainWithNemotronAsync(player.Id, GameMode.HumanVsHuman);
@@ -96,7 +101,7 @@ public sealed class AiPermissionTests
     {
         await using var db = CreateInMemoryDb();
         var (owner, _) = await SeedUsersAsync(db);
-        var permissions = new AiPermissionService(db);
+        var permissions = Permissions(db);
         var ai = new AiAnalysisService();
 
         var decision = await permissions.CanAnalyzeInGameAsync(owner.Id, GameMode.Practice);
@@ -113,7 +118,7 @@ public sealed class AiPermissionTests
     {
         await using var db = CreateInMemoryDb();
         var (owner, _) = await SeedUsersAsync(db);
-        var permissions = new AiPermissionService(db);
+        var permissions = Permissions(db);
         var ai = new AiAnalysisService();
 
         var decision = await permissions.CanExplainWithNemotronAsync(owner.Id, GameMode.Practice);
@@ -128,7 +133,7 @@ public sealed class AiPermissionTests
     {
         await using var db = CreateInMemoryDb();
         await SeedUsersAsync(db);
-        var permissions = new AiPermissionService(db);
+        var permissions = Permissions(db);
 
         var panelDecision = await permissions.CanAccessDeveloperPanelAsync(null, GameMode.HumanVsHuman);
         var analysisDecision = await permissions.CanAnalyzeInGameAsync(null, GameMode.HumanVsHuman);
@@ -141,25 +146,53 @@ public sealed class AiPermissionTests
     {
         await using var db = CreateInMemoryDb();
         var (_, player) = await SeedUsersAsync(db);
-        var permissions = new AiPermissionService(db);
+        var permissions = Permissions(db);
 
         var configDecision = await permissions.CanConfigureAiAsync(player.Id);
         Assert.False(configDecision.Allowed);
     }
 
     [Fact]
-    public async Task Test10_AiRemainsAvailableInPracticeAndHumanVsAiModes()
+    public async Task PlayerCannotUseAssistantEvenInPracticeOrComputerModes()
     {
         await using var db = CreateInMemoryDb();
         var (_, player) = await SeedUsersAsync(db);
-        var permissions = new AiPermissionService(db);
+        var permissions = Permissions(db);
 
         var practice = await permissions.CanAnalyzeInGameAsync(player.Id, GameMode.Practice);
         var vsAi = await permissions.CanAnalyzeInGameAsync(player.Id, GameMode.HumanVsAi);
         var nemotronPractice = await permissions.CanExplainWithNemotronAsync(player.Id, GameMode.Practice);
 
-        Assert.True(practice.Allowed);
-        Assert.True(vsAi.Allowed);
-        Assert.True(nemotronPractice.Allowed);
+        Assert.False(practice.Allowed);
+        Assert.False(vsAi.Allowed);
+        Assert.False(nemotronPractice.Allowed);
+    }
+
+    [Fact]
+    public async Task OnlyConfiguredVerifiedActiveOwnerGetsAccess()
+    {
+        await using var db = CreateInMemoryDb();
+        var (owner, player) = await SeedUsersAsync(db);
+        var service = Permissions(db);
+        Assert.True((await service.CanConfigureAiAsync(owner.Id)).Allowed);
+        Assert.True((await service.CanAccessDeveloperPanelAsync(owner.Id, GameMode.HumanVsAi)).Allowed);
+        Assert.False((await Permissions(db, "").CanConfigureAiAsync(owner.Id)).Allowed);
+        player.Role = UserRole.Owner;
+        owner.IsEmailVerified = false;
+        await db.SaveChangesAsync();
+        foreach (var id in new[] { player.Id, owner.Id })
+        {
+            Assert.False((await service.CanAnalyzeInGameAsync(id, GameMode.Practice)).Allowed);
+            Assert.False((await service.CanExplainWithNemotronAsync(id, GameMode.HumanVsAi)).Allowed);
+            Assert.False((await service.CanConfigureAiAsync(id)).Allowed);
+        }
+        owner.IsEmailVerified = true;
+        owner.IsActive = false;
+        await db.SaveChangesAsync();
+        Assert.False((await service.CanConfigureAiAsync(owner.Id)).Allowed);
+        owner.IsActive = true;
+        owner.Role = UserRole.Player;
+        await db.SaveChangesAsync();
+        Assert.False((await service.CanConfigureAiAsync(owner.Id)).Allowed);
     }
 }
