@@ -114,20 +114,39 @@ export function ChessBoard({
 
   useEffect(() => {
     const onChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsFullscreen(false);
+    };
     document.addEventListener('fullscreenchange', onChange);
-    return () => document.removeEventListener('fullscreenchange', onChange);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      document.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   async function toggleFullscreen() {
+    if (isFullscreen) {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+      } catch {
+        // fall back to state toggle
+      }
+      setIsFullscreen(false);
+      return;
+    }
+
     try {
-      if (!document.fullscreenElement && containerRef.current) {
-        await containerRef.current.requestFullscreen();
-      } else if (document.fullscreenElement) {
-        await document.exitFullscreen();
+      const el = containerRef.current;
+      if (el && typeof el.requestFullscreen === 'function') {
+        await el.requestFullscreen();
+        setIsFullscreen(true);
+        return;
       }
     } catch {
-      // ignore if fullscreen is blocked by browser
+      // fall back to CSS fullscreen for iOS Safari / blocked fullscreen
     }
+    setIsFullscreen(true);
   }
 
   const [initialGame] = useState(() => onSubmit ? new Chess() : loadSavedGame(roomId));
@@ -442,7 +461,7 @@ export function ChessBoard({
   return (
     <div
       ref={containerRef}
-      className={`rounded-lg border border-[#2A2A2A] bg-[#181818] p-3 sm:p-6 ${isFullscreen ? 'flex h-screen w-screen flex-col justify-center overflow-auto' : ''}`}
+      className={`rounded-lg border border-[#2A2A2A] bg-[#181818] p-3 sm:p-6 ${isFullscreen ? 'fixed inset-0 z-50 flex h-dvh w-screen flex-col justify-center overflow-auto rounded-none border-0 p-2 sm:p-4' : ''}`}
     >
       <div className="mb-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
         <h2 className="text-center text-sm font-semibold text-[#D4AF37] sm:text-left sm:text-lg">
@@ -642,7 +661,7 @@ export function ChessBoard({
       <div className="flex justify-center py-2" style={{ perspective: '900px' }}>
         <div
           className={`w-full rounded-xl border border-[#3A3A3A] bg-[#161618] p-2 shadow-[0_20px_45px_rgba(0,0,0,0.6)] transition-transform duration-300 ${
-            isFullscreen ? 'max-w-[min(78vh,92vw)]' : 'max-w-[440px]'
+            isFullscreen ? 'max-w-[min(86dvh,96vw)]' : 'max-w-[440px]'
           }`}
           style={
             is3D
