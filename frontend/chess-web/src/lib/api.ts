@@ -73,6 +73,22 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  async player() {
+    const [profile, games, leaders] = await Promise.all([
+      request<{ displayName: string; rank: string; worldRank: number; gamesPlayed: number; gamesWon: number; computerGamesWon: number; coins: number; dailyClaimed: boolean }>('/api/profile'),
+      request<{ code: string; color: string; gameStatus: string; turn: string; online: boolean; moveHistory: string }[]>('/api/player/games'),
+      request<{ id: string; displayName: string; gamesWon: number }[]>('/api/leaderboard'),
+    ]);
+    return {profile, games, leaders};
+  },
+  claim() {
+    return request('/api/rewards/claim', {method: 'POST'});
+  },
+  practice(moves: string[], difficulty: string) {
+    return request('/api/player/games/practice', {
+      method: 'POST', body: JSON.stringify({id: crypto.randomUUID(), moves, difficulty}),
+    });
+  },
   register(email: string, password: string, displayName: string) {
     return request<AuthResponse>('/api/auth/register', {
       method: 'POST',

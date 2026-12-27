@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using System.Text.RegularExpressions;
 using System.Security.Claims;
 using Chess.Application.Common.Interfaces;
 using Chess.Domain.Enums;
@@ -9,69 +9,82 @@ namespace Chess.API.Hubs;
 
 public sealed class GameHub : Hub
 {
-    private static readonly ConcurrentDictionary<string, string> RoomHostColors = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly ConcurrentQueue<string> MatchmakingQueue = new();
-
+    private static readonly Dictionary<Guid, string> Waiting = new();
+    private readonly IGameRoomService _rooms;
+    private Guid Player => GetAuthenticatedUserId() ?? throw new HubException("Sign in to play.");
     private readonly IAiPermissionService _aiPermissions;
     private readonly IAiAnalysisService _aiAnalysis;
 
-    public GameHub(IAiPermissionService aiPermissions, IAiAnalysisService aiAnalysis)
+    public GameHub(IGameRoomService rooms, IAiPermissionService aiPermissions, IAiAnalysisService aiAnalysis)
     {
+        _rooms = rooms;
         _aiPermissions = aiPermissions;
         _aiAnalysis = aiAnalysis;
     }
 
-    public async Task<string> FindRandomMatch()
+    public override Task OnDisconnectedAsync(Exception? exception)
     {
-        var callerId = Context.ConnectionId;
-        while (MatchmakingQueue.TryDequeue(out var opponentId))
-        {
-            if (opponentId == callerId) continue;
-
-            var matchCode = $"MATCH-{Guid.NewGuid().ToString("N")[..6].ToUpperInvariant()}";
-            RoomHostColors[matchCode] = "w";
-
-            await Groups.AddToGroupAsync(opponentId, matchCode, Context.ConnectionAborted);
-            await Groups.AddToGroupAsync(callerId, matchCode, Context.ConnectionAborted);
-
-            await Clients.Client(opponentId).SendAsync("MatchFound", matchCode, "w", Context.ConnectionAborted);
-            await Clients.Client(callerId).SendAsync("MatchFound", matchCode, "b", Context.ConnectionAborted);
-            return matchCode;
-        }
-
-        MatchmakingQueue.Enqueue(callerId);
-        return "WAITING";
+        lock (Waiting)
+            if (GetAuthenticatedUserId() is Guid id && Waiting.GetValueOrDefault(id) == Context.ConnectionId)
+                Waiting.Remove(id);
+        return base.OnDisconnectedAsync(exception);
     }
 
-    public async Task JoinRoom(string roomCode)
+    [Authorize]
+    public async Task FindRandomMatch()
     {
-        await Groups.AddToGroupAsync(Context.ConnectionId, roomCode);
+        var player = Player;
+        KeyValuePair<Guid, string> other;
+        lock (Waiting)
+        {
+            Waiting.Remove(player);
+            if (Waiting.Count == 0)
+            {
+                Waiting[player] = Context.ConnectionId;
+                return;
+            }
+            other = Waiting.First();
+            Waiting.Remove(other.Key);
+        }
+        var code = Guid.NewGuid().ToString("N")[..12].ToUpperInvariant();
+        try
+        {
+            await _rooms.CreateOrJoinRoomAsync(code, other.Key, "w");
+            await _rooms.CreateOrJoinRoomAsync(code, player, "b");
+            await Clients.Clients(other.Value, Context.ConnectionId).SendAsync("MatchFound", code);
+        }
+        catch
+        {
+            await Clients.Client(other.Value).SendAsync("MatchFailed");
+            throw;
+        }
     }
 
-    public async Task<string> JoinRoomWithColor(string roomCode, string preferredColor, bool isCreator)
+    // Camera groups are separate from authenticated game rooms.
+    public Task JoinRoom(string roomCode) =>
+        Groups.AddToGroupAsync(Context.ConnectionId, "camera:" + roomCode);
+
+    [Authorize]
+    public async Task<RoomJoinResult> EnterGame(string code, string preference)
     {
-        await Groups.AddToGroupAsync(Context.ConnectionId, roomCode);
-        var normalized = string.Equals(preferredColor, "b", StringComparison.OrdinalIgnoreCase) ? "b" : "w";
-
-        string assigned;
-        if (isCreator || !RoomHostColors.ContainsKey(roomCode))
-        {
-            RoomHostColors[roomCode] = normalized;
-            assigned = normalized;
-        }
-        else
-        {
-            assigned = RoomHostColors[roomCode] == "w" ? "b" : "w";
-        }
-
-        await Clients.Caller.SendAsync("ColorAssigned", assigned, Context.ConnectionAborted);
-        return assigned;
+        code = code.Trim().ToUpperInvariant();
+        if (!Regex.IsMatch(code, "^[A-Z0-9-]{4,32}$")) throw new HubException("Invalid room code.");
+        var joined = await _rooms.CreateOrJoinRoomAsync(code, Player, preference);
+        if (!joined.Succeeded) throw new HubException("Room is full.");
+        await Groups.AddToGroupAsync(Context.ConnectionId, "game:" + code);
+        var state = await _rooms.GetRoomAsync(code);
+        await Clients.OthersInGroup("game:" + code).SendAsync("GameState", state);
+        return joined with { State = state };
     }
 
-    public async Task BroadcastMove(string roomCode, string fen)
+    [Authorize]
+    public async Task<GameRoomSnapshot> Play(string code, string color, string san, int version)
     {
-        // Only broadcast the board FEN — never any private developer AI analysis.
-        await Clients.OthersInGroup(roomCode).SendAsync("MoveReceived", fen, Context.ConnectionAborted);
+        var result = await _rooms.SubmitMoveAsync(code, Player, color, san, version);
+        if (!result.Succeeded || result.State is null)
+            throw new HubException(result.Error ?? "Move rejected.");
+        await Clients.OthersInGroup("game:" + result.State.RoomCode).SendAsync("GameState", result.State);
+        return result.State;
     }
 
     [Authorize]
@@ -82,7 +95,7 @@ public sealed class GameHub : Hub
         if (!decision.Allowed)
             throw new HubException($"Forbidden: {decision.Reason}");
 
-        await Clients.OthersInGroup(roomCode).SendAsync("CameraFrameReceived", dataUrl, Context.ConnectionAborted);
+        await Clients.OthersInGroup("camera:" + roomCode).SendAsync("CameraFrameReceived", dataUrl, Context.ConnectionAborted);
     }
 
     [Authorize]

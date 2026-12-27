@@ -24,7 +24,12 @@ public sealed class User : BaseEntity
     public int ComputerGamesWon { get; set; }
 
     // Rewards & progression
+    public DateOnly? LastRewardDay { get; set; }
     public int Coins { get; set; } = 1500;
     public int Gems { get; set; } = 10;
     public int Stars { get; set; } = 1;
+
+    // Profile avatar & compressed custom image
+    public string? AvatarKey { get; set; }
+    public byte[]? AvatarImageCompressed { get; set; }
 }

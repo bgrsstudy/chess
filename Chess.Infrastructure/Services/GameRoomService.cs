@@ -48,6 +48,9 @@ public sealed class GameRoomService : IGameRoomService
             return new RoomJoinResult(true, null, code, assigned, ToSnapshot(room));
         }
 
+        if (room.Mode != Domain.Enums.GameMode.HumanVsHuman)
+            return new RoomJoinResult(false, "Not a multiplayer room.", code, "", null);
+
         // Reconnecting player retains original assigned color.
         if (room.WhitePlayerId == playerId)
             return new RoomJoinResult(true, null, code, "w", ToSnapshot(room));
@@ -83,7 +86,6 @@ public sealed class GameRoomService : IGameRoomService
         string roomCode,
         Guid playerId,
         string pieceColor,
-        string nextFen,
         string moveNotation,
         int expectedVersion,
         CancellationToken ct = default)
@@ -111,15 +113,48 @@ public sealed class GameRoomService : IGameRoomService
         if (color != assignedColor)
             return new MoveResult(false, "You can only move your own pieces.", ToSnapshot(room));
 
-        if (room.CurrentTurn != assignedColor)
-            return new MoveResult(false, $"It is {(room.CurrentTurn == "w" ? "White" : "Black")}'s turn.", ToSnapshot(room));
+        if (room.GameStatus != "InProgress" || string.IsNullOrWhiteSpace(moveNotation))
+            return new MoveResult(false, "Game is not active.", ToSnapshot(room));
 
-        room.CurrentFen = nextFen;
-        room.CurrentTurn = room.CurrentTurn == "w" ? "b" : "w";
-        room.GameStatus = "InProgress";
-        room.MoveHistory = string.IsNullOrEmpty(room.MoveHistory)
-            ? moveNotation
-            : $"{room.MoveHistory},{moveNotation}";
+        if (moveNotation == "resign")
+        {
+            room.GameStatus = color == "w" ? "Black wins" : "White wins";
+        }
+        else
+        {
+            if (room.CurrentTurn != assignedColor)
+                return new MoveResult(false, "Wait for your turn.", ToSnapshot(room));
+
+            // Replay the validated history so repetition and fifty-move draws survive reconnects.
+            var board = new ChessBoard { AutoEndgameRules = AutoEndgameRules.All };
+            foreach (var san in room.MoveHistory.Split(',', StringSplitOptions.RemoveEmptyEntries))
+                board.Move(san);
+
+            if (moveNotation.Length > 12 || !board.TryParseFromSan(moveNotation, out var move, true) ||
+                !board.Move(move))
+                return new MoveResult(false, "Illegal move.", ToSnapshot(room));
+
+            room.CurrentFen = board.ToFen();
+            room.CurrentTurn = color == "w" ? "b" : "w";
+            room.MoveHistory = string.IsNullOrEmpty(room.MoveHistory)
+                ? move.San! : $"{room.MoveHistory},{move.San}";
+            if (board.IsEndGame)
+                room.GameStatus = move.IsMate ? (color == "w" ? "White wins" : "Black wins") : "Draw";
+        }
+
+        if (room.GameStatus != "InProgress")
+        {
+            var players = await _dbContext.Users.Where(u => u.Id == room.WhitePlayerId ||
+                u.Id == room.BlackPlayerId).ToListAsync(ct);
+            foreach (var player in players)
+            {
+                player.GamesPlayed++;
+                var won = room.GameStatus == (player.Id == room.WhitePlayerId ? "White wins" : "Black wins");
+                if (won) player.GamesWon++;
+                player.CurrentWinStreak = won ? player.CurrentWinStreak + 1 : 0;
+                player.BestWinStreak = Math.Max(player.BestWinStreak, player.CurrentWinStreak);
+            }
+        }
         room.Version++;
         room.UpdatedAtUtc = DateTimeOffset.UtcNow;
 

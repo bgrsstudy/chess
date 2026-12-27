@@ -34,7 +34,6 @@ public interface IGameRoomService
         string roomCode,
         Guid playerId,
         string pieceColor,
-        string nextFen,
         string moveNotation,
         int expectedVersion,
         CancellationToken ct = default);

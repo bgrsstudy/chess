@@ -10,124 +10,15 @@ const PIECE_UNICODE: Record<string, string> = {
 const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'] as const;
 const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
 
-const PIECE_VALUES: Record<string, number> = {
-  p: 100,
-  n: 320,
-  b: 330,
-  r: 500,
-  q: 900,
-  k: 20000,
-};
-
-function evaluateBoard(game: Chess): number {
-  if (game.isCheckmate()) {
-    return game.turn() === 'w' ? -99999 : 99999;
-  }
-  if (game.isDraw() || game.isStalemate()) return 0;
-
-  let score = 0;
-  const board = game.board();
-  for (let r = 0; r < 8; r++) {
-    for (let c = 0; c < 8; c++) {
-      const piece = board[r][c];
-      if (!piece) continue;
-      let val = PIECE_VALUES[piece.type] ?? 0;
-
-      // Center control bonus
-      const centerDist = Math.abs(3.5 - r) + Math.abs(3.5 - c);
-      if (piece.type === 'p' || piece.type === 'n' || piece.type === 'b') {
-        val += Math.round((4 - centerDist) * 8);
-      }
-
-      // Slight king safety preference (keep king back in opening)
-      if (piece.type === 'k') {
-        const homeRank = piece.color === 'w' ? 7 : 0;
-        if (r !== homeRank) val -= 25;
-      }
-
-      score += piece.color === 'w' ? val : -val;
-    }
-  }
-  return score;
-}
-
-function minimax(
-  game: Chess,
-  depth: number,
-  alpha: number,
-  beta: number,
-  maximizing: boolean,
-): number {
-  if (depth === 0 || game.isGameOver()) {
-    return evaluateBoard(game);
-  }
-
-  const moves = game.moves({ verbose: true });
-  // Order captures first for better alpha-beta pruning
-  moves.sort((a, b) => {
-    const aScore = a.captured ? PIECE_VALUES[a.captured] ?? 0 : 0;
-    const bScore = b.captured ? PIECE_VALUES[b.captured] ?? 0 : 0;
-    return bScore - aScore;
-  });
-
-  if (maximizing) {
-    let maxEval = -Infinity;
-    for (const move of moves) {
-      game.move(move);
-      const evalScore = minimax(game, depth - 1, alpha, beta, false);
-      game.undo();
-      if (evalScore > maxEval) maxEval = evalScore;
-      if (evalScore > alpha) alpha = evalScore;
-      if (beta <= alpha) break;
-    }
-    return maxEval;
-  } else {
-    let minEval = Infinity;
-    for (const move of moves) {
-      game.move(move);
-      const evalScore = minimax(game, depth - 1, alpha, beta, true);
-      game.undo();
-      if (evalScore < minEval) minEval = evalScore;
-      if (evalScore < beta) beta = evalScore;
-      if (beta <= alpha) break;
-    }
-    return minEval;
-  }
-}
-
-function chooseAutoMove(game: Chess, depth = 3) {
-  const legal = game.moves({ verbose: true });
-  if (legal.length === 0) return null;
-
-  const isMaximizing = game.turn() === 'w';
-  let bestMove = legal[0];
-  let bestScore = isMaximizing ? -Infinity : Infinity;
-
-  // Order captures first for faster search
-  legal.sort((a, b) => {
-    const aScore = a.captured ? PIECE_VALUES[a.captured] ?? 0 : 0;
-    const bScore = b.captured ? PIECE_VALUES[b.captured] ?? 0 : 0;
-    return bScore - aScore;
-  });
-
-  for (const move of legal) {
-    game.move(move);
-    const score = minimax(game, depth - 1, -Infinity, Infinity, !isMaximizing);
-    game.undo();
-
-    if (isMaximizing ? score > bestScore : score < bestScore) {
-      bestScore = score;
-      bestMove = move;
-    }
-  }
-  return bestMove;
-}
-
 interface ChessBoardProps {
   roomId?: string;
   externalFen?: string | null;
+  onlineHistory?: string;
+  onSubmit?: (san: string) => void;
+  onPracticeEnd?: (moves: string[]) => void;
   onFenChange?: (fen: string) => void;
   showAutoControls?: boolean;
+  difficulty?: 'easy' | 'medium' | 'hard' | 'insane' | 'unbeatable';
   playVsAi?: boolean;
   suggestedMove?: string | null;
   suggestedEval?: string | null;
@@ -197,6 +88,7 @@ function playMoveSound(color: 'w' | 'b', isCapture: boolean) {
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.16);
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => { void ctx.close(); };
     osc.start();
     osc.stop(ctx.currentTime + 0.17);
   } catch {
@@ -207,8 +99,9 @@ function playMoveSound(color: 'w' | 'b', isCapture: boolean) {
 export function ChessBoard({
   roomId = 'demo-room',
   externalFen = null,
-  onFenChange,
+  onPracticeEnd, onFenChange, onlineHistory, onSubmit,
   showAutoControls = false,
+  difficulty = 'medium',
   playVsAi = false,
   suggestedMove = null,
   flipped = false,
@@ -237,7 +130,7 @@ export function ChessBoard({
     }
   }
 
-  const [initialGame] = useState(() => loadSavedGame(roomId));
+  const [initialGame] = useState(() => onSubmit ? new Chess() : loadSavedGame(roomId));
   const gameRef = useRef(initialGame);
   const [fen, setFen] = useState(() => gameRef.current.fen());
   const [selected, setSelected] = useState<Square | null>(null);
@@ -248,12 +141,31 @@ export function ChessBoard({
   const [confirmResign, setConfirmResign] = useState(false);
   const [drawAgreed, setDrawAgreed] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [singleMove, setSingleMove] = useState(false);
   const [autoWhite, setAutoWhite] = useState(false);
   const [autoBlack, setAutoBlack] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
   const [is3D, setIs3D] = useState(true);
 
   useEffect(() => {
+    if (onlineHistory !== undefined) {
+      const next = new Chess();
+      try {
+        for (const san of onlineHistory.split(',').filter(Boolean)) next.move(san);
+      } catch {
+        if (externalFen) next.load(externalFen);
+      }
+      const last = next.history({ verbose: true }).at(-1);
+      if (next.fen() !== gameRef.current.fen() && last && soundEnabled)
+        playMoveSound(last.color, Boolean(last.captured));
+      gameRef.current = next;
+      setFen(next.fen());
+      setLastMove(last ? { from: last.from, to: last.to } : null);
+      setSelected(null);
+      setPendingPromotion(null);
+      setLastError(null);
+      return;
+    }
     const current = gameRef.current;
     if (!externalFen || externalFen === current.fen()) return;
     try {
@@ -278,9 +190,12 @@ export function ChessBoard({
     } catch {
       // ignore invalid remote FEN
     }
-  }, [externalFen, roomId, soundEnabled]);
+  }, [externalFen, roomId, soundEnabled, onlineHistory]);
 
-  const game = useMemo(() => cloneGame(gameRef.current), [fen]);
+  const game = useMemo(() => {
+    void fen;
+    return cloneGame(gameRef.current);
+  }, [fen]);
   const board = game.board();
 
   const moveLog = game.history({ verbose: true });
@@ -331,6 +246,12 @@ export function ChessBoard({
     } catch {
       return false;
     }
+    if (onSubmit) {
+      if (move.color !== lockedColor) return false;
+      onSubmit(move.san);
+      setSelected(null);
+      return true;
+    }
     if (soundEnabled) playMoveSound(move.color, Boolean(move.captured));
     if (move.captured) {
       const symbol = PIECE_UNICODE[`${move.color === 'w' ? 'b' : 'w'}${move.captured}`];
@@ -344,6 +265,7 @@ export function ChessBoard({
     setSelected(null);
     setLastError(null);
     onFenChange?.(next.fen());
+    if (playVsAi && next.isGameOver()) onPracticeEnd?.(next.history());
     return true;
   }
 
@@ -351,18 +273,25 @@ export function ChessBoard({
     if (isOver) return;
     const isAiTurn = playVsAi && turn === 'b';
     const shouldAutoMove = isAiTurn || (showAutoControls && ((turn === 'w' && autoWhite) || (turn === 'b' && autoBlack)));
-    if (!shouldAutoMove) return;
+    if (!shouldAutoMove && !singleMove) return;
 
-    const timer = window.setTimeout(() => {
-      const choice = chooseAutoMove(gameRef.current);
-      if (choice) {
-        commitMove(choice.from, choice.to);
-      }
-    }, 450);
-
-    return () => window.clearTimeout(timer);
+    const worker = new Worker(new URL('./computer.worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data }) => {
+      setSingleMove(false);
+      if (data && gameRef.current.fen() === fen) commitMove(data.from, data.to);
+    };
+    worker.onerror = () => {
+      setSingleMove(false);
+      const move = gameRef.current.moves({ verbose: true })[0];
+      if (move && gameRef.current.fen() === fen) commitMove(move.from, move.to);
+    };
+    const timer = window.setTimeout(() => worker.postMessage({ fen, difficulty }), 200);
+    return () => {
+      window.clearTimeout(timer);
+      worker.terminate();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fen, turn, autoWhite, autoBlack, isOver, showAutoControls, playVsAi]);
+  }, [fen, turn, autoWhite, autoBlack, isOver, showAutoControls, playVsAi, singleMove, difficulty]);
 
   function handleSquareClick(square: Square) {
     if (isOver || (playVsAi && turn === 'b')) return;
@@ -530,7 +459,7 @@ export function ChessBoard({
           <button
             type="button"
             onClick={() => setDrawAgreed(true)}
-            disabled={isOver}
+            disabled={!!onSubmit || isOver}
             className="rounded border border-slate-400/50 px-2 py-1.5 text-[11px] font-medium text-slate-200 hover:bg-slate-700/40 disabled:opacity-40 sm:px-3 sm:py-1 sm:text-xs"
           >
             Draw
@@ -560,14 +489,14 @@ export function ChessBoard({
           <button
             type="button"
             onClick={handleUndo}
-            disabled={history.length === 0}
+            disabled={!!onSubmit || history.length === 0}
             className="rounded border border-[#D4AF37]/50 px-2 py-1.5 text-[11px] font-medium text-[#D4AF37] hover:bg-[#D4AF37]/10 disabled:opacity-40 sm:px-3 sm:py-1 sm:text-xs"
           >
             Undo
           </button>
           <button
             type="button"
-            onClick={handleReset}
+            disabled={!!onSubmit} onClick={handleReset}
             className="col-span-3 rounded border border-[#3A3A3A] px-2 py-1.5 text-[11px] font-medium text-[#C8C8C0] hover:border-[#D4AF37]/60 hover:text-[#D4AF37] sm:col-span-1 sm:px-3 sm:py-1 sm:text-xs"
           >
             Reset
@@ -598,10 +527,7 @@ export function ChessBoard({
           <button
             type="button"
             disabled={isOver}
-            onClick={() => {
-              const choice = chooseAutoMove(gameRef.current);
-              if (choice) commitMove(choice.from, choice.to);
-            }}
+            onClick={() => setSingleMove(true)}
             className="rounded border border-[#D4AF37]/70 bg-[#D4AF37]/15 px-3 py-1 font-semibold text-[#D4AF37] hover:bg-[#D4AF37]/25 disabled:opacity-40"
           >
             Auto Move Now
@@ -670,7 +596,8 @@ export function ChessBoard({
               <button
                 type="button"
                 onClick={() => {
-                  setResignedBy(lockedColor ?? (playVsAi ? 'w' : turn));
+                  if (onSubmit) onSubmit('resign');
+                  else setResignedBy(lockedColor ?? (playVsAi ? 'w' : turn));
                   setConfirmResign(false);
                 }}
                 className="rounded bg-red-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
@@ -682,7 +609,7 @@ export function ChessBoard({
         </div>
       )}
 
-      {isOver && (
+      {isOver && !onSubmit && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm transition-opacity duration-300">
           <div className="w-full max-w-sm scale-100 rounded-xl border-2 border-[#D4AF37] bg-[#181818] p-8 text-center shadow-[0_24px_64px_rgba(0,0,0,0.85)] transition-transform duration-300">
             <p className="animate-bounce text-5xl" aria-hidden="true">♔</p>

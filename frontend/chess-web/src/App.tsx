@@ -1,10 +1,12 @@
+import { PlayerPanel } from './components/PlayerPanel';
+import { api } from './lib/api';
 import { useEffect, useRef, useState } from 'react';
 import { Link, Route, Routes, useNavigate } from 'react-router-dom';
 import * as signalR from '@microsoft/signalr';
 import { CameraAnalyzer } from './components/CameraAnalyzer';
 import { ChessBoard } from './components/ChessBoard';
 import { DeveloperAiPanel } from './components/DeveloperAiPanel';
-import { formatRole, isOwnerRole } from './lib/api';
+import { getStoredToken, formatRole, isOwnerRole } from './lib/api';
 import { useAuth } from './lib/auth';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:5000';
@@ -217,6 +219,14 @@ function RegisterPage() {
   );
 }
 
+interface RoomState {
+  roomCode: string;
+  boardFen: string;
+  gameStatus: string;
+  version: number;
+  moveHistory: string;
+}
+
 function DashboardPage() {
   const { user } = useAuth();
   const isOwner = isOwnerRole(user?.role);
@@ -225,85 +235,122 @@ function DashboardPage() {
   const [roomId, setRoomId] = useState('demo-room');
   const [joinCode, setJoinCode] = useState('');
   const [gameMode, setGameMode] = useState<'ai' | 'friend' | 'random'>('friend');
-  const [aiDifficulty, setAiDifficulty] = useState<'easy' | 'medium' | 'high' | 'insane'>('medium');
+  const [aiDifficulty, setAiDifficulty] = useState<'easy' | 'medium' | 'hard' | 'insane' | 'unbeatable'>('easy');
   const [playerColor, setPlayerColor] = useState<'w' | 'b'>('w');
   const [strategyLog, setStrategyLog] = useState<{ moveNo: number; mode: string; difficulty: string; fen: string }[]>([]);
   const [suggestedMove, setSuggestedMove] = useState<string | null>(null);
   const [suggestedEval, setSuggestedEval] = useState<string | null>(null);
   const [roomStatus, setRoomStatus] = useState<'connecting' | 'connected' | 'offline'>('connecting');
-  const connectionRef = useRef<signalR.HubConnection | null>(null);
+  const [session, setSession] = useState<{ code: string; preference: string } | null>(null);
+  const [state, setState] = useState<RoomState | null>(null);
+  const [notice, setNotice] = useState('');
+  const send = useRef<(san: string) => void>(() => {});
+  const online = session !== null;
+  const [saved, setSaved] = useState(0);
 
   useEffect(() => {
+    if (!session) return;
+    let active = true;
+    let busy = false;
+    let code = session.code;
+    let color = session.preference;
+    let version = -1;
     const connection = new signalR.HubConnectionBuilder()
-      .withUrl(`${API_BASE}/hubs/game`)
+      .withUrl(API_BASE + '/hubs/game', { accessTokenFactory: () => getStoredToken() ?? '' })
       .withAutomaticReconnect()
       .build();
 
-    connection.on('MoveReceived', (remoteFen: string) => {
-      setExternalFen(remoteFen);
-      setFen(remoteFen);
+    function update(snapshot: RoomState) {
+      if (!active || snapshot.roomCode !== code || snapshot.version < version) return;
+      version = snapshot.version;
+      setState(snapshot);
+      setFen(snapshot.boardFen);
+      setExternalFen(snapshot.boardFen);
       setSuggestedMove(null);
-    });
+      setNotice(snapshot.gameStatus === 'Waiting' ? 'Waiting for opponent' :
+        snapshot.gameStatus === 'InProgress' ? '' : snapshot.gameStatus);
+    }
 
-    connection.on('MatchFound', (matchCode: string) => {
-      setGameMode('random');
-      setRoomId(matchCode);
-      setJoinCode(matchCode);
-      setExternalFen(null);
-      setSuggestedMove(null);
+    function failed() {
+      if (!active) return;
+      setRoomStatus('offline');
+      setNotice('Could not enter game. Check your login and room code, then retry.');
+    }
+
+    async function enter() {
+      if (!active) return;
+      if (!code) {
+        setNotice('Finding an opponent...');
+        await connection.invoke('FindRandomMatch');
+        return;
+      }
+      const result = await connection.invoke<{ assignedColor: 'w' | 'b'; state: RoomState }>('EnterGame', code, color);
+      if (!active) return;
+      color = result.assignedColor;
+      setPlayerColor(result.assignedColor);
+      setRoomId(code);
+      setJoinCode(code);
+      update(result.state);
       setRoomStatus('connected');
-    });
+    }
 
-    connectionRef.current = connection;
-    setRoomStatus('connecting');
-
-    connection
-      .start()
-      .then(() => connection.invoke('JoinRoom', roomId))
-      .then(() => setRoomStatus('connected'))
-      .catch(() => setRoomStatus('offline'));
-
-    return () => {
-      connection.stop().catch(() => {});
+    send.current = async (san) => {
+      if (busy || !active || connection.state !== signalR.HubConnectionState.Connected) return;
+      busy = true;
+      try {
+        update(await connection.invoke<RoomState>('Play', code, color, san, version));
+      } catch {
+        await enter().catch(failed);
+      } finally {
+        busy = false;
+      }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomId]);
+    connection.on('GameState', update);
+    connection.on('MatchFound', (match: string) => {
+      code = match;
+      enter().catch(failed);
+    });
+    connection.on('MatchFailed', failed);
+    connection.onreconnecting(() => { if (active) setRoomStatus('connecting'); });
+    connection.onreconnected(() => enter().catch(failed));
+    connection.onclose(failed);
+    connection.start().then(enter).catch(failed);
+    return () => {
+      active = false;
+      send.current = () => {};
+      void connection.stop();
+    };
+  }, [session]);
+
+  function startGame(mode: typeof gameMode, code?: string) {
+    if (code !== undefined && !getStoredToken()) {
+      setNotice('Sign in to play online.');
+      return;
+    }
+    setGameMode(mode);
+    setState(null);
+    setNotice('');
+    setExternalFen(null);
+    setSuggestedMove(null);
+    setRoomId(code ?? (mode === 'ai' ? 'computer' : 'demo-room'));
+    setRoomStatus(code === undefined ? 'offline' : 'connecting');
+    setSession(code === undefined ? null : { code, preference: playerColor });
+    if (mode === 'ai') setPlayerColor('w');
+  }
 
   function handleJoinRoom(e: React.FormEvent) {
     e.preventDefault();
-    const cleaned = joinCode.trim().toUpperCase();
-    if (!cleaned) return;
-    setExternalFen(null);
-    setRoomId(cleaned);
-    setSuggestedMove(null);
+    const code = joinCode.trim().toUpperCase();
+    if (code) startGame('friend', code);
   }
 
   function handleCreateRoom() {
-    const code = Math.random().toString(36).slice(2, 8).toUpperCase();
-    setExternalFen(null);
-    setRoomId(code);
-    setJoinCode(code);
-    setSuggestedMove(null);
+    const bytes = crypto.getRandomValues(new Uint8Array(5));
+    startGame('friend', Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('').toUpperCase());
   }
 
   function handleJoinRandom() {
-    setGameMode('random');
-    setExternalFen(null);
-    setSuggestedMove(null);
-    if (connectionRef.current?.state === signalR.HubConnectionState.Connected) {
-      connectionRef.current
-        .invoke<string>('FindRandomMatch')
-        .then((res) => {
-          if (res === 'WAITING') {
-            setJoinCode('WAITING...');
-          }
-        })
-        .catch(() => setRoomStatus('offline'));
-    } else {
-      const code = `WAIT-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
-      setRoomId(code);
-      setJoinCode('CONNECTING...');
-    }
+    startGame('random', '');
   }
 
   function handleExportCsv() {
@@ -325,14 +372,14 @@ function DashboardPage() {
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#2A2A2A] bg-[#181818] p-4">
         <button
           type="button"
-          onClick={() => setGameMode('ai')}
+          onClick={() => startGame('ai')}
           className={`rounded px-3 py-1.5 text-xs font-semibold ${gameMode === 'ai' ? 'bg-[#D4AF37] text-[#121212]' : 'border border-[#3A3A3A] text-[#C8C8C0] hover:border-[#D4AF37]/60'}`}
         >
           Human vs AI
         </button>
         <button
           type="button"
-          onClick={() => setGameMode('friend')}
+          onClick={() => startGame('friend')}
           className={`rounded px-3 py-1.5 text-xs font-semibold ${gameMode === 'friend' ? 'bg-[#D4AF37] text-[#121212]' : 'border border-[#3A3A3A] text-[#C8C8C0] hover:border-[#D4AF37]/60'}`}
         >
           Human vs Friend
@@ -345,17 +392,16 @@ function DashboardPage() {
           Human vs Random
         </button>
         {gameMode === 'ai' && (
-          <select
-            aria-label="AI Difficulty"
-            value={aiDifficulty}
-            onChange={(e) => setAiDifficulty(e.target.value as 'easy' | 'medium' | 'high' | 'insane')}
-            className="rounded border border-[#D4AF37]/60 bg-[#121212] px-2.5 py-1.5 text-xs text-[#D4AF37] focus:outline-none"
-          >
-            <option value="easy">Easy (~30% win)</option>
-            <option value="medium">Medium (~55% win)</option>
-            <option value="high">High (~80% win)</option>
-            <option value="insane">Insane (~95%+ win)</option>
-          </select>
+          <fieldset className="flex flex-wrap gap-2">
+            <legend className="sr-only">AI difficulty</legend>
+            {(['easy', 'medium', 'hard', 'insane', 'unbeatable'] as const).map(level => (
+              <button key={level} type="button" aria-pressed={aiDifficulty === level}
+                onClick={() => setAiDifficulty(level)}
+                className="rounded-full border border-[#D4AF37]/50 px-3 py-1.5 text-xs font-semibold capitalize text-[#D4AF37] aria-pressed:bg-[#D4AF37] aria-pressed:text-[#121212]">
+                {level === 'hard' ? 'High' : level}
+              </button>
+            ))}
+          </fieldset>
         )}
         {isOwner && (
           <button
@@ -385,7 +431,7 @@ function DashboardPage() {
 
         <form onSubmit={handleJoinRoom} className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-[#A8A8A0]">
-            Room: <strong className="text-[#D4AF37]">{roomId}</strong>
+            Room: <strong className="text-[#D4AF37]">{roomId}</strong> {notice}
           </span>
           <span
             className={`rounded px-2 py-0.5 text-[10px] uppercase tracking-wider ${
@@ -399,7 +445,7 @@ function DashboardPage() {
             {roomStatus}
           </span>
           <select
-            aria-label="Choose your color"
+            aria-label="Choose your color" disabled={online || gameMode === "ai"}
             value={playerColor}
             onChange={(e) => setPlayerColor(e.target.value as 'w' | 'b')}
             className="rounded border border-[#2A2A2A] bg-[#121212] px-2 py-1.5 text-xs text-[#F5F5F0] focus:border-[#D4AF37] focus:outline-none"
@@ -436,9 +482,17 @@ function DashboardPage() {
           roomId={roomId}
           externalFen={externalFen}
           flipped={playerColor === 'b'}
-          lockedColor={roomStatus === 'connected' ? playerColor : null}
+          lockedColor={online ? playerColor : null}
+          onlineHistory={online ? state?.moveHistory ?? '' : undefined}
+          onSubmit={online ? (san) => {
+            if (roomStatus === 'connected' && state?.gameStatus === 'InProgress') send.current(san);
+          } : undefined}
           whiteName={playerColor === 'w' ? (user?.displayName ?? 'White') : 'White'}
           blackName={playerColor === 'b' ? (user?.displayName ?? 'Black') : 'Black'}
+          onPracticeEnd={user ? (moves) => {
+            api.practice(moves, aiDifficulty).then(() => setSaved(n => n + 1))
+              .catch(() => setNotice('Practice result could not be saved.'));
+          } : undefined}
           onFenChange={(nextFen) => {
             setFen(nextFen);
             setSuggestedMove(null);
@@ -446,15 +500,17 @@ function DashboardPage() {
               ...prev,
               { moveNo: prev.length + 1, mode: gameMode, difficulty: aiDifficulty, fen: nextFen },
             ]);
-            if (connectionRef.current?.state === signalR.HubConnectionState.Connected) {
-              connectionRef.current.invoke('BroadcastMove', roomId, nextFen).catch(() => {});
-            }
+
           }}
-          showAutoControls={isOwner}
+          showAutoControls={isOwner && !online}
+          difficulty={aiDifficulty}
           playVsAi={gameMode === 'ai'}
           suggestedMove={isOwner ? suggestedMove : null}
           suggestedEval={isOwner ? suggestedEval : null}
         />
+        {user && <PlayerPanel key={user.id}
+          revision={[saved, state?.roomCode, state?.gameStatus].join(':')}
+          resume={code => startGame('friend', code)} />}
         {isOwner && (
           <DeveloperAiPanel
             roomId={roomId}

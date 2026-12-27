@@ -86,7 +86,7 @@ public sealed class GameRoomColorTests
         await service.CreateOrJoinRoomAsync("ROOM5", white, "white");
         var joinB = await service.CreateOrJoinRoomAsync("ROOM5", black, "black");
 
-        var move = await service.SubmitMoveAsync("ROOM5", white, "b", "new-fen", "e7e5", joinB.State!.Version);
+        var move = await service.SubmitMoveAsync("ROOM5", white, "b", "e7e5", joinB.State!.Version);
         Assert.False(move.Succeeded);
     }
 
@@ -101,7 +101,7 @@ public sealed class GameRoomColorTests
         await service.CreateOrJoinRoomAsync("ROOM6", white, "white");
         var joinB = await service.CreateOrJoinRoomAsync("ROOM6", black, "black");
 
-        var move = await service.SubmitMoveAsync("ROOM6", black, "w", "new-fen", "e2e4", joinB.State!.Version);
+        var move = await service.SubmitMoveAsync("ROOM6", black, "w", "e2e4", joinB.State!.Version);
         Assert.False(move.Succeeded);
     }
 
@@ -116,7 +116,7 @@ public sealed class GameRoomColorTests
         await service.CreateOrJoinRoomAsync("ROOM7", white, "white");
         var joinB = await service.CreateOrJoinRoomAsync("ROOM7", black, "black");
 
-        var move = await service.SubmitMoveAsync("ROOM7", black, "b", "new-fen", "e7e5", joinB.State!.Version);
+        var move = await service.SubmitMoveAsync("ROOM7", black, "b", "e7e5", joinB.State!.Version);
         Assert.False(move.Succeeded);
     }
 
@@ -132,8 +132,8 @@ public sealed class GameRoomColorTests
         var joinB = await service.CreateOrJoinRoomAsync("ROOM8", black, "black");
         var initialVersion = joinB.State!.Version;
 
-        var first = await service.SubmitMoveAsync("ROOM8", white, "w", "fen-after-e4", "e4", initialVersion);
-        var stale = await service.SubmitMoveAsync("ROOM8", black, "b", "fen-stale", "e5", initialVersion);
+        var first = await service.SubmitMoveAsync("ROOM8", white, "w", "e4", initialVersion);
+        var stale = await service.SubmitMoveAsync("ROOM8", black, "b", "e5", initialVersion);
 
         Assert.True(first.Succeeded);
         Assert.False(stale.Succeeded);
@@ -149,14 +149,14 @@ public sealed class GameRoomColorTests
 
         await service.CreateOrJoinRoomAsync("ROOM9", white, "white");
         var joinB = await service.CreateOrJoinRoomAsync("ROOM9", black, "black");
-        await service.SubmitMoveAsync("ROOM9", white, "w", "fen-after-e4", "e4", joinB.State!.Version);
+        await service.SubmitMoveAsync("ROOM9", white, "w", "e4", joinB.State!.Version);
 
         var viewA = await service.GetRoomAsync("ROOM9");
         var viewB = await service.GetRoomAsync("ROOM9");
 
         Assert.NotNull(viewA);
         Assert.Equal(viewA, viewB);
-        Assert.Equal("fen-after-e4", viewA!.BoardFen);
+        Assert.Contains("4P3/8/PPPP1PPP/RNBQKBNR b", viewA!.BoardFen);
         Assert.Equal("b", viewA.CurrentTurn);
         Assert.Equal("e4", viewA.MoveHistory);
     }
@@ -177,5 +177,23 @@ public sealed class GameRoomColorTests
 
         Assert.Equal("w", reconnectWhite.AssignedColor);
         Assert.Equal("b", reconnectBlack.AssignedColor);
+    }
+
+    [Fact]
+    public async Task ServerValidatesMovesAndEndsCheckmate()
+    {
+        await using var db = CreateInMemoryDb();
+        var service = new GameRoomService(db);
+        var white = Guid.NewGuid();
+        var black = Guid.NewGuid();
+        await service.CreateOrJoinRoomAsync("MATE", white, "w");
+        await service.CreateOrJoinRoomAsync("MATE", black, "b");
+        Assert.False((await service.SubmitMoveAsync("MATE", white, "w", "e5", 1)).Succeeded);
+        Assert.True((await service.SubmitMoveAsync("MATE", white, "w", "f3", 1)).Succeeded);
+        Assert.True((await service.SubmitMoveAsync("MATE", black, "b", "e5", 2)).Succeeded);
+        Assert.True((await service.SubmitMoveAsync("MATE", white, "w", "g4", 3)).Succeeded);
+        var mate = await service.SubmitMoveAsync("MATE", black, "b", "Qh4#", 4);
+        Assert.Equal("Black wins", mate.State!.GameStatus);
+        Assert.False((await service.SubmitMoveAsync("MATE", white, "w", "resign", 5)).Succeeded);
     }
 }

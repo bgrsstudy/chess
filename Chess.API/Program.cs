@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
 using System.Text;
 using Chess.API.Hubs;
 using Chess.API.Middleware;
@@ -42,6 +43,9 @@ builder.Services.AddCors(options =>
 
 // JWT Authentication
 var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
+if (builder.Environment.IsProduction() && Encoding.UTF8.GetByteCount(jwtOptions.SigningKey ?? "") < 32)
+    throw new InvalidOperationException("Configure Jwt__SigningKey with at least 32 bytes before starting production.");
+
 var signingKey = string.IsNullOrWhiteSpace(jwtOptions.SigningKey)
     ? "development-only-placeholder-key-change-in-production-32bytes"
     : jwtOptions.SigningKey;
@@ -50,6 +54,16 @@ builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
+        options.Events = new JwtBearerEvents
+        {
+            OnMessageReceived = context =>
+            {
+                if (context.Request.Path.StartsWithSegments("/hubs/game") &&
+                    context.Request.Query.TryGetValue("access_token", out var token))
+                    context.Token = token;
+                return Task.CompletedTask;
+            }
+        };
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
@@ -200,8 +214,15 @@ app.MapGet("/api/profile", async (ClaimsPrincipal user, Chess.Infrastructure.Per
         entity.Coins,
         entity.Gems,
         entity.Stars,
+        entity.AvatarKey,
+        hasCustomAvatar = entity.AvatarImageCompressed != null && entity.AvatarImageCompressed.Length > 0,
         rank,
-        worldRank = "-",
+        dailyClaimed = entity.LastRewardDay == DateOnly.FromDateTime(DateTime.UtcNow),
+        worldRank = 1 + await db.Users.CountAsync(u => u.IsActive &&
+            (u.GamesWon > entity.GamesWon ||
+             (u.GamesWon == entity.GamesWon && u.BestWinStreak > entity.BestWinStreak) ||
+             (u.GamesWon == entity.GamesWon && u.BestWinStreak == entity.BestWinStreak &&
+              u.CurrentWinStreak > entity.CurrentWinStreak)), ct),
         countryRank = "-"
     });
 }).RequireAuthorization();
@@ -235,8 +256,111 @@ app.MapPut("/api/profile/name", async (
     return Results.Ok(new { entity.DisplayName });
 }).RequireAuthorization();
 
+var allowedAvatars = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+{
+    "wk", "wq", "wn", "wb", "wr", "bk", "bq", "bn", "bb", "br",
+    "gm_king", "gm_queen", "gm_knight", "gm_bishop", "gm_rook", "gm_pawn",
+    "magnus_style", "hikaru_style", "vishy_style", "polgar_style"
+};
+
+static bool IsPng(byte[] bytes) =>
+    bytes.Length >= 45 && bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) &&
+    bytes.AsSpan(12, 4).SequenceEqual("IHDR"u8) &&
+    System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(16)) is > 0 and <= 4096 &&
+    System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(20)) is > 0 and <= 4096 &&
+    bytes.AsSpan(bytes.Length - 8, 4).SequenceEqual("IEND"u8);
+
+static bool IsJpeg(byte[] bytes) =>
+    bytes.Length >= 16 && bytes[0] == 255 && bytes[1] == 216 && bytes[2] == 255 &&
+    bytes[^2] == 255 && bytes[^1] == 217;
+
+app.MapPut("/api/profile/avatar", async (
+    UpdateAvatarRequest request,
+    ClaimsPrincipal user,
+    Chess.Infrastructure.Persistence.ChessDbContext db,
+    CancellationToken ct) =>
+{
+    var userId = GetUserId(user);
+    if (userId is null) return Results.Unauthorized();
+    var entity = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+        .FirstOrDefaultAsync(db.Users, u => u.Id == userId.Value && u.IsActive, ct);
+    if (entity is null) return Results.NotFound();
+
+    if (!string.IsNullOrWhiteSpace(request.AvatarKey))
+    {
+        var key = request.AvatarKey.Trim().ToLowerInvariant();
+        if (!allowedAvatars.Contains(key))
+            return Results.BadRequest(new { error = "Unknown chess player avatar key." });
+        entity.AvatarKey = key;
+        entity.AvatarImageCompressed = null;
+    }
+    else if (!string.IsNullOrWhiteSpace(request.ImageBase64))
+    {
+        byte[] rawBytes;
+        try
+        {
+            var base64 = request.ImageBase64.Contains(',')
+                ? request.ImageBase64[(request.ImageBase64.IndexOf(',') + 1)..]
+                : request.ImageBase64;
+            rawBytes = Convert.FromBase64String(base64);
+        }
+        catch
+        {
+            return Results.BadRequest(new { error = "Invalid base64 image data." });
+        }
+
+        if (rawBytes.Length == 0 || rawBytes.Length > 512 * 1024)
+            return Results.BadRequest(new { error = "Image must be between 1 byte and 512 KB." });
+
+        if (!IsPng(rawBytes) && !IsJpeg(rawBytes))
+            return Results.BadRequest(new { error = "Use a PNG or JPEG avatar." });
+
+        using var ms = new MemoryStream();
+        using (var gzip = new System.IO.Compression.GZipStream(ms, System.IO.Compression.CompressionLevel.Optimal, leaveOpen: true))
+        {
+            gzip.Write(rawBytes, 0, rawBytes.Length);
+        }
+        entity.AvatarImageCompressed = ms.ToArray();
+        entity.AvatarKey = null;
+    }
+    else
+    {
+        return Results.BadRequest(new { error = "Provide either avatarKey or imageBase64." });
+    }
+
+    entity.UpdatedAtUtc = DateTimeOffset.UtcNow;
+    await db.SaveChangesAsync(ct);
+
+    return Results.Ok(new
+    {
+        entity.AvatarKey,
+        hasCustomAvatar = entity.AvatarImageCompressed != null && entity.AvatarImageCompressed.Length > 0,
+        compressedBytes = entity.AvatarImageCompressed?.Length ?? 0
+    });
+}).RequireAuthorization();
+
+app.MapGet("/api/profile/avatar", async (
+    ClaimsPrincipal user,
+    Chess.Infrastructure.Persistence.ChessDbContext db,
+    CancellationToken ct) =>
+{
+    var userId = GetUserId(user);
+    if (userId is null) return Results.Unauthorized();
+    var entity = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
+        .FirstOrDefaultAsync(db.Users, u => u.Id == userId.Value && u.IsActive, ct);
+    if (entity?.AvatarImageCompressed is null || entity.AvatarImageCompressed.Length == 0)
+        return Results.NotFound();
+
+    using var input = new MemoryStream(entity.AvatarImageCompressed);
+    using var gzip = new System.IO.Compression.GZipStream(input, System.IO.Compression.CompressionMode.Decompress);
+    using var output = new MemoryStream();
+    await gzip.CopyToAsync(output, ct);
+
+    var bytes = output.ToArray();
+    return Results.File(bytes, IsPng(bytes) ? "image/png" : IsJpeg(bytes) ? "image/jpeg" : "application/octet-stream");
+}).RequireAuthorization();
+
 app.MapPost("/api/rewards/claim", async (
-    ClaimRewardRequest request,
     ClaimsPrincipal user,
     Chess.Infrastructure.Persistence.ChessDbContext db,
     CancellationToken ct) =>
@@ -248,11 +372,15 @@ app.MapPost("/api/rewards/claim", async (
         .FirstOrDefaultAsync(db.Users, u => u.Id == userId.Value && u.IsActive, ct);
     if (entity is null) return Results.NotFound();
 
-    entity.Coins += Math.Clamp(request.Coins, 0, 500);
-    entity.Gems += Math.Clamp(request.Gems, 0, 10);
-    entity.Stars = Math.Min(5, entity.Stars + Math.Clamp(request.Stars, 0, 1));
+    var today = DateOnly.FromDateTime(DateTime.UtcNow);
+    if (entity.LastRewardDay is null || entity.LastRewardDay < today)
+    {
+        entity.LastRewardDay = today;
+        entity.Coins += 200;
+    }
     entity.UpdatedAtUtc = DateTimeOffset.UtcNow;
-    await db.SaveChangesAsync(ct);
+    try { await db.SaveChangesAsync(ct); }
+    catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) { return Results.Conflict(); }
 
     return Results.Ok(new { entity.Coins, entity.Gems, entity.Stars });
 }).RequireAuthorization();
@@ -337,6 +465,7 @@ app.MapPost("/api/games/{roomId}/ai/explain", async (
 }).RequireAuthorization();
 
 // SignalR hub
+app.MapPlayerGames();
 app.MapHub<GameHub>("/hubs/game");
 
 app.Run();
@@ -344,7 +473,7 @@ app.Run();
 public sealed record RegisterRequest(string Email, string Password, string DisplayName);
 public sealed record LoginRequest(string Email, string Password);
 public sealed record UpdateNameRequest(string DisplayName);
-public sealed record ClaimRewardRequest(int Coins, int Gems, int Stars);
+public sealed record UpdateAvatarRequest(string? AvatarKey, string? ImageBase64);
 public sealed record ChangeRoleRequest(UserRole Role);
 public sealed record AnalyzeRequest(GameMode Mode, string Fen);
 public sealed record ExplainRequest(GameMode Mode, string Fen, string? Question);
