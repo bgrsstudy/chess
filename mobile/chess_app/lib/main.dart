@@ -262,7 +262,20 @@ class _LoginScreenState extends State<LoginScreen> {
         body: jsonEncode(body),
       );
       if (res.statusCode != 200) {
-        setState(() => _error = 'Auth failed (${res.statusCode})');
+        String message = 'Auth failed (${res.statusCode})';
+        try {
+          final errData = jsonDecode(res.body);
+          if (errData is Map<String, dynamic> && errData['error'] is String) {
+            message = errData['error'] as String;
+          } else if (res.statusCode == 401) {
+            message = 'Invalid email or password';
+          }
+        } catch (_) {
+          if (res.statusCode == 401) {
+            message = 'Invalid email or password';
+          }
+        }
+        setState(() => _error = message);
         return;
       }
       final data = jsonDecode(res.body) as Map<String, dynamic>;

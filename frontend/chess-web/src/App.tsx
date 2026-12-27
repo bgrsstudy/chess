@@ -271,10 +271,12 @@ function DashboardPage() {
         snapshot.gameStatus === 'InProgress' ? '' : snapshot.gameStatus);
     }
 
-    function failed() {
+    function failed(err?: unknown) {
       if (!active) return;
+      console.error('Online game error:', err);
       setRoomStatus('offline');
-      setNotice('Could not enter game. Check your login and room code, then retry.');
+      const msg = err instanceof Error ? err.message : '';
+      setNotice(msg ? `Could not enter game: ${msg}` : 'Could not enter game. Check your login and room code, then retry.');
     }
 
     async function enter() {
