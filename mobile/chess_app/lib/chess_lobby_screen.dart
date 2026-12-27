@@ -5,7 +5,9 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'chess_piece_3d.dart';
+import 'classic_chess_selection_screen.dart';
 import 'leaderboard_screen.dart';
+import 'learn_ai_screen.dart';
 import 'profile_screen.dart';
 
 class ChessLobbyScreen extends StatefulWidget {
@@ -138,6 +140,24 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
       tilted: _board3d,
     );
     if (mounted) _syncFromBackend();
+  }
+
+  Future<void> _openClassicSelection() async {
+    final selected = await Navigator.of(context).push<ClassicCategory>(
+      MaterialPageRoute(
+        builder: (_) => ClassicChessSelectionScreen(playerBalance: _coins),
+      ),
+    );
+    if (!mounted || selected == null) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Searching ${selected.stateName} (${selected.formattedStake}) match...',
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+    await _play('random');
   }
 
   Future<void> _games() async {
@@ -736,7 +756,7 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
                       _modeBanner(
                         title: 'Classic Chess',
                         colors: const [Color(0xFF22C55E), Color(0xFF15803D)],
-                        onTap: () => _play('local'),
+                        onTap: _openClassicSelection,
                         trailing: const SizedBox(
                           width: 96,
                           height: 58,
@@ -810,6 +830,21 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
                             onTap: _friendRoom,
                           ),
                         ],
+                      ),
+                      const SizedBox(height: 12),
+                      _modeBanner(
+                        title: 'Learn from AI',
+                        colors: const [Color(0xFF06B6D4), Color(0xFF0E7490)],
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => const LearnAiScreen(),
+                          ),
+                        ),
+                        trailing: const Icon(
+                          Icons.school,
+                          color: Colors.white,
+                          size: 38,
+                        ),
                       ),
                       const SizedBox(height: 20),
                       Row(

@@ -9,7 +9,13 @@ namespace Chess.API.Hubs;
 
 public sealed class GameHub : Hub
 {
-    private static readonly Dictionary<Guid, string> Waiting = new();
+    private static readonly HashSet<int> AllowedStakes =
+    [
+        0, 100, 250, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000
+    ];
+
+    private static readonly Dictionary<int, Dictionary<Guid, string>> WaitingByStake = new();
+    private static readonly Dictionary<Guid, int> WaitingStakeByPlayer = new();
     private readonly IGameRoomService _rooms;
     private Guid Player
     {
@@ -39,28 +45,61 @@ public sealed class GameHub : Hub
 
     public override Task OnDisconnectedAsync(Exception? exception)
     {
-        lock (Waiting)
-            if (GetAuthenticatedUserId() is Guid id && Waiting.GetValueOrDefault(id) == Context.ConnectionId)
-                Waiting.Remove(id);
+        lock (WaitingByStake)
+        {
+            if (GetAuthenticatedUserId() is Guid id && WaitingStakeByPlayer.TryGetValue(id, out var stake))
+            {
+                if (WaitingByStake.TryGetValue(stake, out var queue) && queue.GetValueOrDefault(id) == Context.ConnectionId)
+                {
+                    queue.Remove(id);
+                    WaitingStakeByPlayer.Remove(id);
+                    if (queue.Count == 0) WaitingByStake.Remove(stake);
+                }
+            }
+        }
         return base.OnDisconnectedAsync(exception);
     }
 
     [Authorize]
-    public async Task FindRandomMatch()
+    public async Task FindRandomMatch(int stake = 0)
     {
+        if (!AllowedStakes.Contains(stake))
+            throw new HubException($"Invalid stake amount: {stake}.");
+
         var player = Player;
         KeyValuePair<Guid, string> other;
-        lock (Waiting)
+        lock (WaitingByStake)
         {
-            Waiting.Remove(player);
-            if (Waiting.Count == 0)
+            // Remove player from any previous stake queue before queuing for the new stake.
+            if (WaitingStakeByPlayer.TryGetValue(player, out var previousStake))
             {
-                Waiting[player] = Context.ConnectionId;
+                if (WaitingByStake.TryGetValue(previousStake, out var prevQueue))
+                {
+                    prevQueue.Remove(player);
+                    if (prevQueue.Count == 0) WaitingByStake.Remove(previousStake);
+                }
+                WaitingStakeByPlayer.Remove(player);
+            }
+
+            if (!WaitingByStake.TryGetValue(stake, out var queue))
+            {
+                queue = new Dictionary<Guid, string>();
+                WaitingByStake[stake] = queue;
+            }
+
+            if (queue.Count == 0)
+            {
+                queue[player] = Context.ConnectionId;
+                WaitingStakeByPlayer[player] = stake;
                 return;
             }
-            other = Waiting.First();
-            Waiting.Remove(other.Key);
+
+            other = queue.First();
+            queue.Remove(other.Key);
+            WaitingStakeByPlayer.Remove(other.Key);
+            if (queue.Count == 0) WaitingByStake.Remove(stake);
         }
+
         var code = Guid.NewGuid().ToString("N")[..12].ToUpperInvariant();
         try
         {
