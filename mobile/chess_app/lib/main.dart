@@ -428,6 +428,7 @@ class _GameScreenState extends State<GameScreen> {
   String _status = 'Connecting...';
   String _color = 'w';
   int _version = -1;
+  Duration _moveDuration = const Duration(seconds: 1);
   bool _busy = false;
   bool _ready = false;
 
@@ -528,6 +529,7 @@ class _GameScreenState extends State<GameScreen> {
     }
     setState(() {
       _version = data['version'] as int;
+      _moveDuration = Duration(milliseconds: data['moveDurationMs'] as int? ?? 1000);
       _status = data['gameStatus'] as String;
       _ready = _status == 'InProgress';
       _restore(data);
@@ -654,7 +656,7 @@ class _GameScreenState extends State<GameScreen> {
     }
     final id = ++_searchId;
     final fen = _game.fen;
-    await Future<void>.delayed(const Duration(milliseconds: 220));
+    await Future<void>.delayed(_moveDuration + const Duration(milliseconds: 500));
     if (!mounted || id != _searchId) return;
     final move = await compute(chooseReply, (fen, widget.difficulty));
     if (!mounted || id != _searchId || _game.fen != fen || move == null) return;
@@ -963,6 +965,7 @@ class _GameScreenState extends State<GameScreen> {
                           selected: _selected,
                           targets: _legalTargets,
                           onTap: _onTapSquare,
+                          moveDuration: _moveDuration,
                           slides: _slides,
                           sequence: _sequence,
                         ),

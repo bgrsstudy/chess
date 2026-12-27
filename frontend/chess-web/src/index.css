@@ -13,13 +13,13 @@ body {
 
 @keyframes chess-slide-in {
   from {
-    transform: translate(var(--slide-x, 0%), var(--slide-y, 0%));
+    transform: translate3d(var(--slide-x, 0%), var(--slide-y, 0%), 0);
   }
   to {
-    transform: translate(0%, 0%);
+    transform: translate3d(0%, 0%, 0);
   }
 }
 
 .animate-chess-slide {
-  animation: chess-slide-in 600ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: chess-slide-in 1s ease-in-out;
 }

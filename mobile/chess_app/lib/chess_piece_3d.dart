@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
 class ChessPiece3D extends StatelessWidget {
   final bool isWhite;
@@ -7,10 +6,11 @@ class ChessPiece3D extends StatelessWidget {
   const ChessPiece3D({super.key, required this.isWhite, required this.type});
 
   @override
-  Widget build(BuildContext context) => SvgPicture.asset(
-    'assets/pieces/${isWhite ? "w" : "b"}$type.svg',
+  Widget build(BuildContext context) => Image.asset(
+    'assets/pieces/${isWhite ? "w" : "b"}$type.png',
+    filterQuality: FilterQuality.medium,
     fit: BoxFit.contain,
-    semanticsLabel:
+    semanticLabel:
         '${isWhite ? "White" : "Black"} ${const {"k": "king", "q": "queen", "r": "rook", "n": "knight", "b": "bishop", "p": "pawn"}[type]}',
   );
 }

@@ -13,6 +13,7 @@ const RANKS = ['8', '7', '6', '5', '4', '3', '2', '1'] as const;
 interface ChessBoardProps {
   roomId?: string;
   externalFen?: string | null;
+  moveDurationMs?: number;
   onlineHistory?: string;
   onSubmit?: (san: string) => void;
   onPracticeEnd?: (moves: string[]) => void;
@@ -100,6 +101,7 @@ export function ChessBoard({
   roomId = 'demo-room',
   externalFen = null,
   onPracticeEnd, onFenChange, onlineHistory, onSubmit,
+  moveDurationMs = 1000,
   showAutoControls = false,
   difficulty = 'medium',
   playVsAi = false,
@@ -304,13 +306,13 @@ export function ChessBoard({
       const move = gameRef.current.moves({ verbose: true })[0];
       if (move && gameRef.current.fen() === fen) commitMove(move.from, move.to);
     };
-    const timer = window.setTimeout(() => worker.postMessage({ fen, difficulty }), 200);
+    const timer = window.setTimeout(() => worker.postMessage({ fen, difficulty }), moveDurationMs + 500);
     return () => {
       window.clearTimeout(timer);
       worker.terminate();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fen, turn, autoWhite, autoBlack, isOver, showAutoControls, playVsAi, singleMove, difficulty]);
+  }, [fen, turn, autoWhite, autoBlack, isOver, showAutoControls, playVsAi, singleMove, difficulty, moveDurationMs]);
 
   function handleSquareClick(square: Square) {
     if (isOver || (playVsAi && turn === 'b')) return;
@@ -582,7 +584,7 @@ export function ChessBoard({
                   }}
                   className="flex aspect-square items-center justify-center rounded-lg border border-[#3A3A3A] bg-[#252528] p-1 hover:border-[#D4AF37] hover:bg-[#D4AF37]/20"
                 >
-                  <ChessPiece3D color={pendingPromotion.color} type={p} />
+                  <ChessPiece3D flat={!is3D} color={pendingPromotion.color} type={p} />
                 </button>
               ))}
             </div>
@@ -743,6 +745,7 @@ export function ChessBoard({
                         if (fromCol >= 0 && fromRow >= 0 && toCol >= 0 && toRow >= 0) {
                           slideClass += ' animate-chess-slide';
                           slideStyle = {
+                            animationDuration: `${moveDurationMs}ms`,
                             '--slide-x': `${(fromCol - toCol) * 100}%`,
                             '--slide-y': `${(fromRow - toRow) * 100}%`,
                           } as React.CSSProperties;
@@ -750,7 +753,7 @@ export function ChessBoard({
                       }
                       return (
                         <div key={`${square}-${lastMove?.from ?? ''}-${lastMove?.to ?? ''}`} className={slideClass} style={slideStyle}>
-                          <ChessPiece3D color={cell.color} type={cell.type} />
+                          <ChessPiece3D flat={!is3D} color={cell.color} type={cell.type} />
                         </div>
                       );
                     })() : null}

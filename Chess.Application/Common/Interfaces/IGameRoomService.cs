@@ -20,7 +20,11 @@ public sealed record GameRoomSnapshot(
     string BoardFen,
     string GameStatus,
     string MoveHistory,
-    int Version);
+    int Version)
+{
+    // Both players animate the same snapshot without delaying move delivery.
+    public int MoveDurationMs => 1000;
+}
 
 public interface IGameRoomService
 {

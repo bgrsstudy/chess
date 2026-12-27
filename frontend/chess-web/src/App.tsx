@@ -220,6 +220,7 @@ function RegisterPage() {
 }
 
 interface RoomState {
+  moveDurationMs?: number;
   roomCode: string;
   boardFen: string;
   gameStatus: string;
@@ -549,6 +550,7 @@ function DashboardPage() {
           externalFen={externalFen}
           flipped={playerColor === 'b'}
           lockedColor={online ? playerColor : null}
+          moveDurationMs={online ? state?.moveDurationMs : undefined}
           onlineHistory={online ? state?.moveHistory ?? '' : undefined}
           onSubmit={online ? (san) => {
             if (roomStatus === 'connected' && state?.gameStatus === 'InProgress') send.current(san);

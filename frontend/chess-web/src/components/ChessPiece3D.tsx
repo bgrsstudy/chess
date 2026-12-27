@@ -1,9 +1,21 @@
 interface ChessPiece3DProps {
+  flat?: boolean;
   color: 'w' | 'b';
   type: 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
 }
 
-export function ChessPiece3D({ color, type }: ChessPiece3DProps) {
+export function ChessPiece3D({ color, type, flat = false }: ChessPiece3DProps) {
+  if (!flat) {
+    return (
+      <img
+        src={`${import.meta.env.BASE_URL}pieces/${color}${type}.png`}
+        alt=""
+        draggable={false}
+        className="pointer-events-none h-full w-full select-none object-contain transition-transform duration-150 group-hover:-translate-y-1 group-hover:scale-105"
+      />
+    );
+  }
+
   const isWhite = color === 'w';
   const idPrefix = `p3d-${color}-${type}`;
   const bodyGrad = `${idPrefix}-body`;

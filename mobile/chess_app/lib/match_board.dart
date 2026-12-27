@@ -12,6 +12,7 @@ class MatchBoard extends StatelessWidget {
     required this.onTap,
     required this.slides,
     required this.sequence,
+    this.moveDuration = const Duration(seconds: 1),
   });
   final ch.Chess game;
   final bool flipped;
@@ -21,6 +22,7 @@ class MatchBoard extends StatelessWidget {
   // Destination -> source, including the second piece when castling.
   final Map<String, String> slides;
   final int sequence;
+  final Duration moveDuration;
 
   static int indexOf(String square) =>
       (8 - int.parse(square[1])) * 8 + square.codeUnitAt(0) - 97;
@@ -194,17 +196,21 @@ class MatchBoard extends StatelessWidget {
                   width: size,
                   height: size,
                   child: IgnorePointer(
-                    child: TweenAnimationBuilder<Offset>(
-                      key: ValueKey('$sequence-${entry.key}-$size'),
-                      tween: Tween(
-                        begin: position(entry.value),
-                        end: position(entry.key),
+                    child: RepaintBoundary(
+                      child: TweenAnimationBuilder<Offset>(
+                        key: ValueKey('$sequence-${entry.key}-$size'),
+                        tween: Tween(
+                          begin: position(entry.value),
+                          end: position(entry.key),
+                        ),
+                        curve: Curves.easeInOut,
+                        duration: moveDuration,
+                        builder: (_, offset, child) =>
+                            Transform.translate(offset: offset, child: child),
+                        child: RepaintBoundary(
+                          child: _piece(game.get(entry.key)!),
+                        ),
                       ),
-                      curve: const Cubic(.22, 1, .36, 1),
-                      duration: const Duration(milliseconds: 600),
-                      builder: (_, offset, child) =>
-                          Transform.translate(offset: offset, child: child),
-                      child: _piece(game.get(entry.key)!),
                     ),
                   ),
                 ),
