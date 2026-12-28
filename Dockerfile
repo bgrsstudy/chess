@@ -32,6 +32,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends stockfish && rm
 
 COPY --from=build /app/publish .
 COPY --from=web /web/dist/ ./wwwroot/
+COPY android-downloads/*.apk ./wwwroot/
 
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080

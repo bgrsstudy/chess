@@ -48,7 +48,7 @@ function Layout({ children }: { children: React.ReactNode }) {
               </>
             )}
             <a
-              href={`${import.meta.env.BASE_URL}chess-c7b6f3a10c.apk`}
+              href="https://chess-w6ys.onrender.com/chess-c7b6f3a10c.apk"
               download="Chess-Android.apk"
               className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#D4AF37] px-3 font-semibold text-[#121212] transition-colors hover:bg-[#E8C85C] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D4AF37]"
             >
