@@ -17,19 +17,28 @@ public sealed class Arena(ChessDbContext db, IGameRoomService rooms, TimeProvide
     private static readonly SemaphoreSlim Gate = new(1);
 
     // Serialize membership changes across API processes. Save game and ledger together.
-    public async Task<T> Atomic<T>(Func<Task<T>> operation)
+    public Task<T> Atomic<T>(Func<Task<T>> operation) => Transact(null, operation);
+
+    private async Task<T> Transact<T>(string? moveRoom, Func<Task<T>> operation)
     {
-        await Gate.WaitAsync();
+        var local = !db.Database.IsRelational();
+        if (local) await Gate.WaitAsync();
         try
         {
             await using var tx = db.Database.IsRelational() ? await db.Database.BeginTransactionAsync() : null;
-            if (tx != null) await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(771431)");
+            // Membership and settlement sweeps exclude moves. Independent rooms
+            // share that barrier but serialize their own moves across API instances.
+            if (tx != null && moveRoom == null)
+                await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(771431)");
+            else if (tx != null)
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"SELECT pg_advisory_xact_lock_shared(771431); SELECT pg_advisory_xact_lock(771432, hashtext({moveRoom}))");
             var result = await operation();
             await db.SaveChangesAsync();
             if (tx != null) await tx.CommitAsync();
             return result;
         }
-        finally { db.ChangeTracker.Clear(); Gate.Release(); }
+        finally { db.ChangeTracker.Clear(); if (local) Gate.Release(); }
     }
 
     private static int Rating(User u) => 1200 + (int)(400L * (2L*u.GamesWon-u.GamesPlayed)/(20L+u.GamesPlayed));
@@ -178,7 +187,7 @@ public sealed class Arena(ChessDbContext db, IGameRoomService rooms, TimeProvide
         }
     }
 
-    public Task<GameRoomSnapshot> Play(Guid id, string connection, bool authenticated, string code, string color, string san, int version) => Atomic(async () =>
+    public Task<GameRoomSnapshot> Play(Guid id, string connection, bool authenticated, string code, string color, string san, int version) => Transact(code, async () =>
     {
         var room = await db.GameRooms.SingleOrDefaultAsync(r => r.Code == code) ?? throw new HubException("Unknown game.");
         if (room.WhitePlayerId != id && room.BlackPlayerId != id) throw new HubException("Private game.");
@@ -186,9 +195,13 @@ public sealed class Arena(ChessDbContext db, IGameRoomService rooms, TimeProvide
         if (room.Stake != null)
         {
             if (!authenticated) throw new HubException("Sign in.");
-            await Account(id);
-            if (await Log.AnyAsync(j => j.Key == key && j.Detail == color + san)) return Snapshot(room);
-            if (room.GameStatus != "InProgress" || !await Seats.AnyAsync(s => s.Player == id && s.Connection == connection && s.Room == code))
+            var access = await db.Users.Where(u => u.Id == id && u.IsActive)
+                .Select(u => new {
+                    Duplicate = Log.Any(j => j.Key == key && j.Detail == color + san),
+                    Seated = Seats.Any(s => s.Player == u.Id && s.Connection == connection && s.Room == code)
+                }).SingleOrDefaultAsync() ?? throw new HubException("Active account required.");
+            if (access.Duplicate) return Snapshot(room);
+            if (room.GameStatus != "InProgress" || !access.Seated)
                 throw new HubException("Inactive session.");
             if (san != "resign" || Now >= room.Tick) Charge(room, Now);
             if (room.WhiteMs == 0 || room.BlackMs == 0)

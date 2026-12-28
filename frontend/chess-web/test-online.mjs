@@ -68,6 +68,8 @@ await assert.rejects(outsider.invoke('Search',200,5,40,''));
 assert.equal(await outsider.invoke('CancelSearch'),null);
 await web.invoke('Search',100,5,35,'');
 assert.equal((await (await account('arena')).json()).coins,profile.coins-100);
+// Keep the reservation alive during a cold Flutter build, as the real client does.
+const heartbeat = setInterval(() => web.invoke('Sync').catch(() => {}), 6000);
 const windows = process.platform === 'win32';
 const mobile = spawn(windows ? 'cmd.exe' : 'flutter', windows ? ['/d', '/c', 'flutter test --no-pub --reporter expanded tool/online.dart'] : ['test', '--no-pub', '--reporter', 'expanded', 'tool/online.dart'], {
   cwd: '../../mobile/chess_app', stdio: ['ignore', 'pipe', 'inherit'],
@@ -86,6 +88,14 @@ mobile.on('error', e => { throw e; });
 const done = new Promise(resolve => mobile.on('exit', resolve));
 try {
   const room = await match;
+  clearInterval(heartbeat);
+  async function timedMove(side, san, version) {
+    const started = performance.now();
+    const result = await web.invoke('Play', room, side, san, version);
+    console.log('First accepted move round trip (ms):', Math.round(performance.now() - started));
+    assert.equal(result.moveDurationMs, 150);
+    return result;
+  }
   await assert.rejects(outsider.invoke('EnterGame',room,'w'));
   await assert.rejects(outsider.invoke('Play',room,'w','e4',1));
   const joined = await web.invoke('EnterGame', room, 'b');
@@ -94,15 +104,15 @@ try {
   await ready;
   await new Promise(resolve=>setTimeout(resolve,3200));
   let state;
-  if(color==="w"){
-  await assert.rejects(web.invoke('Play', room, 'w', 'e5', 1));
-  const first = await web.invoke('Play', room, 'w', 'e4', 1);
-  assert.equal(first.currentTurn, 'b');
-  state = await reply;
+  if (color === 'w') {
+    await assert.rejects(web.invoke('Play', room, 'w', 'e5', 1));
+    const first = await timedMove('w', 'e4', 1);
+    assert.equal(first.currentTurn, 'b');
+    state = await reply;
   } else {
-    const first=await opening;
-    assert.equal(first.currentTurn,"b");
-    state=await web.invoke("Play",room,"b","e5",2);
+    const first = await opening;
+    assert.equal(first.currentTurn, 'b');
+    state = await timedMove('b', 'e5', 2);
   }
   assert.equal(state.moveHistory, 'e4,e5');
   await web.stop();
@@ -124,5 +134,6 @@ try {
   await web.stop();
   await outsider.stop();
   clearTimeout(timeout);
+  clearInterval(heartbeat);
   mobile.kill();
 }

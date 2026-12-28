@@ -93,7 +93,10 @@ public sealed class GameRoomService : IGameRoomService
         var code = NormalizeCode(roomCode);
         var color = NormalizeColor(pieceColor);
 
-        var room = await _dbContext.GameRooms.FirstOrDefaultAsync(r => r.Code == code, ct);
+        // Arena already loaded the room under the transaction's move lock.
+        var tracked = _dbContext.Database.CurrentTransaction == null ? null :
+            _dbContext.GameRooms.Local.FirstOrDefault(r => r.Code == code);
+        var room = tracked ?? await _dbContext.GameRooms.FirstOrDefaultAsync(r => r.Code == code, ct);
         if (room is null)
             return new MoveResult(false, "Room not found.", null);
 
@@ -144,8 +147,13 @@ public sealed class GameRoomService : IGameRoomService
 
         if (room.GameStatus != "InProgress")
         {
-            var players = await _dbContext.Users.Where(u => u.Id == room.WhitePlayerId ||
-                u.Id == room.BlackPlayerId).ToListAsync(ct);
+            // Two rooms can finish for the same account. Lock in stable order
+            // before reading counters so simultaneous results cannot overwrite them.
+            var players = _dbContext.Database.IsNpgsql() && _dbContext.Database.CurrentTransaction != null
+                ? await _dbContext.Users.FromSqlInterpolated(
+                    $"SELECT * FROM users WHERE id IN ({room.WhitePlayerId}, {room.BlackPlayerId}) ORDER BY id FOR UPDATE").ToListAsync(ct)
+                : await _dbContext.Users.Where(u => u.Id == room.WhitePlayerId ||
+                    u.Id == room.BlackPlayerId).ToListAsync(ct);
             foreach (var player in players)
             {
                 player.GamesPlayed++;

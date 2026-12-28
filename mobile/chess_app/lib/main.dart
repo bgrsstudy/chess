@@ -469,6 +469,7 @@ class _GameScreenState extends State<GameScreen> {
   int _version = -1;
   Duration _moveDuration = const Duration(seconds: 1);
   bool _busy = false;
+  int? _previewVersion;
   bool _ready = false;
   bool get _classicFree => widget.mode == 'classic-free';
   bool get _arena => widget.mode.startsWith('random');
@@ -754,10 +755,13 @@ class _GameScreenState extends State<GameScreen> {
     if (!mounted || data['roomCode'] != _code || data['version'] < _version) {
       return;
     }
+    // A same-version heartbeat must not undo an unconfirmed move.
+    if (data['version'] == _previewVersion) return;
     setState(() {
+      _previewVersion = null;
       _version = data['version'] as int;
       _moveDuration = Duration(
-        milliseconds: data['moveDurationMs'] as int? ?? 1000,
+        milliseconds: min(data['moveDurationMs'] as int? ?? 150, 150),
       );
       _replay = null;
       _snapshot = data;
@@ -778,17 +782,47 @@ class _GameScreenState extends State<GameScreen> {
     if ((_delta < 0 && san != 'resign') || !_ready || _busy || hub == null) {
       return;
     }
-    setState(() => _busy = true);
+    final confirmed = _snapshot;
+    final version = _version;
+    setState(() {
+      _busy = true;
+      if (san != 'resign' && confirmed != null && _game.move(san)) {
+        _previewVersion = version;
+        _moves.add(san);
+        final move = _game.history.last.move;
+        _animate(move);
+        _sound(move);
+        _selected = null;
+        _legalTargets = {};
+      }
+    });
     try {
       final state = await hub.invoke(
         'Play',
         args: [_code, _color, san, _version],
       );
-      if (hub == _hub) _apply(state as Map);
+      if (hub == _hub) {
+        _previewVersion = null;
+        _apply(state as Map);
+      }
     } catch (_) {
-      if (mounted && hub == _hub) await _enter(hub);
+      if (mounted && hub == _hub) {
+        if (_previewVersion == version && confirmed != null) {
+          _previewVersion = null;
+          setState(() => _restore(confirmed));
+        }
+        await _enter(hub);
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          if (_previewVersion == version && confirmed != null) {
+            _previewVersion = null;
+            _restore(confirmed);
+          }
+          _busy = false;
+        });
+      }
     }
   }
 

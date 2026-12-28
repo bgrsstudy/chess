@@ -48,7 +48,7 @@ function Layout({ children }: { children: React.ReactNode }) {
               </>
             )}
             <a
-              href="https://chess-w6ys.onrender.com/chess-c7b6f3a10c.apk"
+              href="https://chess-w6ys.onrender.com/chess-5bde005ea2.apk"
               download="Chess-Android.apk"
               className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#D4AF37] px-3 font-semibold text-[#121212] transition-colors hover:bg-[#E8C85C] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D4AF37]"
             >
@@ -285,6 +285,7 @@ function PlayerDashboard() {
   const [notice, setNotice] = useState('');
   const send = useRef<(san: string) => void>(() => {});
   const online = session !== null;
+  const [pendingMove, setPendingMove] = useState<string | null>(null);
   const [ply,seek]=useState<number>();
   const [lobby,showLobby]=useState(false);
   const [opponent,setOpponent]=useState<{displayName:string;rating:number;avatarKey?:string}>();
@@ -345,6 +346,7 @@ function PlayerDashboard() {
 
     function update(snapshot: RoomState) {
       if (!active || snapshot.roomCode !== code || snapshot.version < version) return;
+      if (snapshot.version > version || snapshot.gameStatus !== 'InProgress') setPendingMove(null);
       version = snapshot.version;
       finished=!["Ready","InProgress","Waiting"].includes(snapshot.gameStatus);
       setState(snapshot);
@@ -417,12 +419,15 @@ function PlayerDashboard() {
         return;
       }
       busy = true;
+      if (san !== 'resign') setPendingMove(san);
       try {
         update(await connection.invoke<RoomState>('Play', code, color, san, version));
       } catch {
+        if (active) setPendingMove(null);
         await enter().catch(failed);
         if (san === 'resign' && !finished) setNotice('Resignation not confirmed. Please try again.');
       } finally {
+        if (active) setPendingMove(null);
         busy = false;
       }
     };
@@ -469,6 +474,7 @@ function PlayerDashboard() {
       return;
     }
     seek(undefined);
+    setPendingMove(null);
     setGameMode(mode);
     setState(null);
     setNotice('');
@@ -671,8 +677,8 @@ function PlayerDashboard() {
           externalFen={externalFen}
           flipped={playerColor === 'b'}
           lockedColor={online ? playerColor : null}
-          moveDurationMs={online ? state?.moveDurationMs : undefined}
-          onlineHistory={online ? (state?.moveHistory ?? '').split(',').slice(0,ply).join(',') : undefined}
+          moveDurationMs={online ? Math.min(state?.moveDurationMs ?? 150, 150) : undefined}
+          onlineHistory={online ? [state?.moveHistory, pendingMove].filter(Boolean).join(',').split(',').slice(0,ply).join(',') : undefined}
           onSubmit={online ? (san) => {
             if (roomStatus === 'connected' && state?.gameStatus === 'InProgress') send.current(san);
           } : undefined}

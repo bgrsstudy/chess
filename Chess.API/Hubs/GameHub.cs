@@ -73,8 +73,11 @@ public sealed class GameHub : Hub
     private readonly IAiPermissionService _aiPermissions;
     private readonly IAiAnalysisService _aiAnalysis;
 
-    public GameHub(Arena arena, IAiPermissionService aiPermissions, IAiAnalysisService aiAnalysis)
+    private readonly ILogger<GameHub>? _logger;
+
+    public GameHub(Arena arena, IAiPermissionService aiPermissions, IAiAnalysisService aiAnalysis, ILogger<GameHub>? logger = null)
     {
+        _logger = logger;
         _arena = arena;
         _aiPermissions = aiPermissions;
         _aiAnalysis = aiAnalysis;
@@ -136,9 +139,14 @@ public sealed class GameHub : Hub
 
     public async Task<GameRoomSnapshot> Play(string code, string color, string san, int version)
     {
+        var timer = System.Diagnostics.Stopwatch.StartNew();
         var state = await _arena.Play(Player, Context.ConnectionId, GetAuthenticatedUserId() != null,
             code.Trim().ToUpperInvariant(), color, san, version);
+        var validationMs = timer.ElapsedMilliseconds;
         await Clients.OthersInGroup("game:" + state.RoomCode).SendAsync("GameState", state);
+        if (timer.ElapsedMilliseconds >= 200)
+            _logger?.LogWarning("Slow move: validation and storage {ValidationMs} ms, total including broadcast {TotalMs} ms",
+                validationMs, timer.ElapsedMilliseconds);
         return state;
     }
     [Authorize]

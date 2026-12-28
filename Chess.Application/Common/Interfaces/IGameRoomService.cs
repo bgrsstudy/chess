@@ -41,7 +41,7 @@ public sealed record GameRoomSnapshot(
         }
     }
     // Both players animate the same snapshot without delaying move delivery.
-    public int MoveDurationMs => 1000;
+    public int MoveDurationMs => 150;
 }
 
 public interface IGameRoomService

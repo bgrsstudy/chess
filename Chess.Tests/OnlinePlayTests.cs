@@ -52,5 +52,7 @@ public class OnlinePlayTests
         try { await process.WaitForExitAsync(timeout.Token); }
         finally { if (!process.HasExited) process.Kill(true); }
         Assert.True(process.ExitCode == 0, await error + await output);
+        foreach (var line in (await output).Split('\n').Where(s => s.StartsWith("First accepted move")))
+            Console.WriteLine(line);
     }
 }
