@@ -17,6 +17,7 @@ interface ChessBoardProps {
   moveDurationMs?: number;
   onlineHistory?: string;
   onlineStatus?: string;
+  onOnlineReset?: () => void;
   onSubmit?: (san: string) => void;
   onPracticeEnd?: (moves: string[]) => void;
   onFenChange?: (fen: string) => void;
@@ -128,7 +129,7 @@ function GameNavigationGuard({ prompt }: { prompt: (open: boolean) => void }) {
 export function ChessBoard({
   roomId = 'demo-room',
   externalFen = null,
-  onPracticeEnd, onFenChange, onPositionChange, onlineHistory, onlineStatus, onSubmit,
+  onPracticeEnd, onFenChange, onPositionChange, onlineHistory, onlineStatus, onSubmit, onOnlineReset,
   moveDurationMs = 1000,
   showAutoControls = false,
   difficulty = 'medium',
@@ -425,6 +426,10 @@ export function ChessBoard({
   }
 
   function handleReset() {
+    if (onSubmit) {
+      onOnlineReset?.();
+      return;
+    }
     gameRef.current = new Chess();
     const freshFen = gameRef.current.fen();
     setCapturePopup(null);
@@ -454,7 +459,9 @@ export function ChessBoard({
   else if (game.isInsufficientMaterial()) drawReason = 'Insufficient material';
   else if (game.isDraw()) drawReason = 'Fifty-move rule / Draw';
 
-  let statusText = turn === 'w' ? `${whiteName} (White) — Your turn` : `${blackName} (Black) — Opponent, it is your turn!`;
+  const waiting = lockedColor ? turn !== lockedColor : playVsAi && turn === 'b';
+  const side = turn === 'w' ? `${whiteName} (White)` : `${blackName} (Black)`;
+  let statusText = `${side} — ${waiting ? 'Opponent’s turn' : 'Your turn'}`;
   if (onlineEnded) statusText = onlineStatus!;
   else if (resignedBy) statusText = `${winnerLabel} wins by resignation!`;
   else if (game.isCheckmate()) statusText = `Checkmate — ${winnerLabel} wins!`;
@@ -568,7 +575,7 @@ export function ChessBoard({
           </button>
           <button
             type="button"
-            disabled={!!onSubmit} onClick={handleReset}
+            disabled={!!onSubmit && !onOnlineReset} onClick={handleReset}
             className="col-span-3 rounded border border-[#3A3A3A] px-2 py-1.5 text-[11px] font-medium text-[#C8C8C0] hover:border-[#D4AF37]/60 hover:text-[#D4AF37] sm:col-span-1 sm:px-3 sm:py-1 sm:text-xs"
           >
             Reset

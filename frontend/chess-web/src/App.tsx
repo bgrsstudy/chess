@@ -649,6 +649,25 @@ function PlayerDashboard() {
           key={roomId}
           roomId={roomId}
           onlineStatus={state?.gameStatus}
+          onOnlineReset={() => {
+            if (!state) {
+              window.alert('Wait for the room to connect or cancel your search first.');
+              return;
+            }
+            if (state.stake != null) {
+              if (state.gameStatus === 'InProgress' || state.gameStatus === 'Ready') {
+                window.alert('Finish the arena game or resign before starting another match.');
+              } else {
+                showLobby(true);
+              }
+              return;
+            }
+            if (window.confirm('Start over in a new room? Your current game will stay saved. Share the new code with your opponent.')) {
+              setStrategyLog([]);
+              setSuggestedEval(null);
+              handleCreateRoom();
+            }
+          }}
           externalFen={externalFen}
           flipped={playerColor === 'b'}
           lockedColor={online ? playerColor : null}
