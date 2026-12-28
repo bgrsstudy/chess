@@ -85,7 +85,7 @@ public sealed class ChessDbContext : DbContext, IChessDbContext
             entity.Property(e => e.ComputerGamesWon).HasColumnName("computer_games_won").HasDefaultValue(0);
             entity.Property(e => e.LastRewardDay).HasColumnName("last_reward_day").IsConcurrencyToken();
             entity.Property(e => e.Coins).HasColumnName("coins").HasDefaultValue(1500).ValueGeneratedNever().IsConcurrencyToken();
-            entity.Property(e => e.Gems).HasColumnName("gems").HasDefaultValue(10);
+            entity.Property(e => e.Gems).HasColumnName("gems").HasDefaultValue(10).IsConcurrencyToken();
             entity.Property(e => e.Stars).HasColumnName("stars").HasDefaultValue(1);
             entity.Property(e => e.AvatarKey).HasColumnName("avatar_key").HasMaxLength(64);
             entity.Property(e => e.AvatarImageCompressed).HasColumnName("avatar_image_compressed");

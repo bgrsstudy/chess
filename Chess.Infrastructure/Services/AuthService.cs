@@ -38,13 +38,16 @@ public sealed class AuthService : IAuthService
         if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
             return new AuthResult(false, "Email and password are required.", null, null);
 
+        if (email.Length > 256 || !System.Net.Mail.MailAddress.TryCreate(email.Trim(), out var address)
+            || address.Address != email.Trim() || displayName?.Trim().Length > 100)
+            return new AuthResult(false, "Enter a valid email and display name.", null, null);
+        if (password.Length is < 15 or > 256)
+            return new AuthResult(false, "Use a password of 15 to 256 characters.", null, null);
+
         var normalizedEmail = email.Trim().ToUpperInvariant();
         var exists = await _dbContext.Users.AnyAsync(u => u.NormalizedEmail == normalizedEmail, ct);
-        if (exists)
+        if (exists || normalizedEmail == _ownerOptions.Email?.Trim().ToUpperInvariant())
             return new AuthResult(false, "An account with this email already exists.", null, null);
-
-        var isOwner = !string.IsNullOrWhiteSpace(_ownerOptions.Email) &&
-                      string.Equals(normalizedEmail, _ownerOptions.Email.Trim().ToUpperInvariant(), StringComparison.Ordinal);
 
         var user = new User
         {
@@ -52,8 +55,8 @@ public sealed class AuthService : IAuthService
             NormalizedEmail = normalizedEmail,
             DisplayName = string.IsNullOrWhiteSpace(displayName) ? email.Trim() : displayName.Trim(),
             PasswordHash = HashPassword(password),
-            Role = isOwner ? UserRole.Owner : UserRole.Player,
-            IsEmailVerified = isOwner,
+            Role = UserRole.Player,
+            IsEmailVerified = false,
             IsActive = true
         };
 
@@ -70,11 +73,19 @@ public sealed class AuthService : IAuthService
             return new AuthResult(false, "Email and password are required.", null, null);
 
         var normalizedEmail = email.Trim().ToUpperInvariant();
+        if (email.Length > 256 || password.Length > 1024)
+            return new AuthResult(false, "Invalid email or password.", null, null);
         var user = await _dbContext.Users.FirstOrDefaultAsync(
             u => u.NormalizedEmail == normalizedEmail && u.IsActive, ct);
 
         if (user is null || !VerifyPassword(password, user.PasswordHash))
             return new AuthResult(false, "Invalid email or password.", null, null);
+
+        if (!user.PasswordHash.StartsWith("v2.", StringComparison.Ordinal))
+        {
+            user.PasswordHash = HashPassword(password);
+            await _dbContext.SaveChangesAsync(ct);
+        }
 
         var token = GenerateJwtToken(user);
         return new AuthResult(true, null, token, ToDto(user));
@@ -99,13 +110,15 @@ public sealed class AuthService : IAuthService
             .AsNoTracking()
             .FirstOrDefaultAsync(u => u.Id == actorUserId && u.IsActive, ct);
 
-        if (actor is null || actor.Role != UserRole.Owner)
+        if (actor is null || !actor.IsEmailVerified || actor.Role != UserRole.Owner)
             return (false, "Only OWNER can change user roles.");
 
         var target = await _dbContext.Users.FirstOrDefaultAsync(u => u.Id == targetUserId, ct);
         if (target is null)
             return (false, "Target user not found.");
 
+        if (!Enum.IsDefined(newRole) || newRole == UserRole.Owner || target.Role == UserRole.Owner)
+            return (false, "Owner access requires offline administration.");
         target.Role = newRole;
         target.UpdatedAtUtc = DateTimeOffset.UtcNow;
         await _dbContext.SaveChangesAsync(ct);
@@ -114,9 +127,7 @@ public sealed class AuthService : IAuthService
 
     private string GenerateJwtToken(User user)
     {
-        var signingKey = string.IsNullOrWhiteSpace(_jwtOptions.SigningKey)
-            ? "development-only-placeholder-key-change-in-production-32bytes"
-            : _jwtOptions.SigningKey;
+        var signingKey = _jwtOptions.SigningKey;
 
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
@@ -142,17 +153,18 @@ public sealed class AuthService : IAuthService
     private static string HashPassword(string password)
     {
         var salt = RandomNumberGenerator.GetBytes(16);
-        var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, 100_000, HashAlgorithmName.SHA256, 32);
-        return $"{Convert.ToBase64String(salt)}.{Convert.ToBase64String(hash)}";
+        var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, 600_000, HashAlgorithmName.SHA256, 32);
+        return $"v2.{Convert.ToBase64String(salt)}.{Convert.ToBase64String(hash)}";
     }
 
     private static bool VerifyPassword(string password, string storedHash)
     {
-        var parts = storedHash.Split('.', 2);
+        var current = storedHash.StartsWith("v2.", StringComparison.Ordinal);
+        var parts = (current ? storedHash[3..] : storedHash).Split('.', 2);
         if (parts.Length != 2) return false;
         var salt = Convert.FromBase64String(parts[0]);
         var expected = Convert.FromBase64String(parts[1]);
-        var actual = Rfc2898DeriveBytes.Pbkdf2(password, salt, 100_000, HashAlgorithmName.SHA256, 32);
+        var actual = Rfc2898DeriveBytes.Pbkdf2(password, salt, current ? 600_000 : 100_000, HashAlgorithmName.SHA256, 32);
         return CryptographicOperations.FixedTimeEquals(actual, expected);
     }
 

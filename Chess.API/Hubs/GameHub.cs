@@ -1,3 +1,4 @@
+using System.Threading.RateLimiting;
 using System.Text.RegularExpressions;
 using System.Security.Claims;
 using Chess.Application.Common.Interfaces;
@@ -7,8 +8,25 @@ using Microsoft.AspNetCore.SignalR;
 
 namespace Chess.API.Hubs;
 
-public sealed class GameRateFilter : IHubFilter
+public sealed class GameRateFilter : IHubFilter, IDisposable
 {
+    private readonly PartitionedRateLimiter<HubInvocationContext> _limits =
+        PartitionedRateLimiter.Create<HubInvocationContext, string>(call =>
+        {
+            var player = call.Context.UserIdentifier ??
+                call.Context.GetHttpContext()?.Connection.RemoteIpAddress?.ToString() ?? "guest";
+            var heavy = call.HubMethodName is "Search" or "FindRandomMatch" or "EnterGame" or "Report";
+            return RateLimitPartition.GetFixedWindowLimiter((heavy ? "queue:" : "play:") + player,
+                _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = heavy ? 30 : 600,
+                    Window = TimeSpan.FromMinutes(1),
+                    QueueLimit = 0
+                });
+        });
+
+    public void Dispose() => _limits.Dispose();
+
     private sealed class Window
     {
         public long Start = Environment.TickCount64;
@@ -28,6 +46,8 @@ public sealed class GameRateFilter : IHubFilter
             window.Count = 0;
         }
         if (++window.Count > 25) throw new HubException("Too many requests.");
+        using var lease = _limits.AttemptAcquire(call);
+        if (!lease.IsAcquired) throw new HubException("Too many requests.");
         return next(call);
     }
 }

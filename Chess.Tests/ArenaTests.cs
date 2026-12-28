@@ -37,6 +37,58 @@ public sealed class ArenaTests : IAsyncLifetime
     private Task<bool> Queue(Guid player, int stake = 100, string? prior = null) =>
         Service.Queue(player, player.ToString(), stake, 1, 25, prior);
 
+    [Fact]
+    public async Task ClubPurchasesOnlyChargeOnceAndRequireEnoughGems()
+    {
+        var buy = new ClubAction("exchange", 100, Request: Guid.NewGuid());
+        await Service.Atomic(() => Club.Apply(db, a, buy));
+        await Service.Atomic(() => Club.Apply(db, a, buy));
+        var open = new ClubAction("chest", 0);
+        await Service.Atomic(() => Club.Apply(db, a, open));
+        await Service.Atomic(() => Club.Apply(db, a, open));
+        await Service.Atomic(() => Club.Apply(db, a, new ClubAction("chest", 2)));
+        var user = await db.Users.SingleAsync(u => u.Id == a);
+        Assert.Equal(500, user.Coins);
+        Assert.Equal(10, user.Gems);
+        Assert.Equal(2, await db.Set<Journal>().CountAsync());
+    }
+
+    [Fact]
+    public async Task OnlyAcceptedFriendsCanExchangeOneGiftPerDay()
+    {
+        Task Send(Guid player, string action, Guid other) =>
+            Service.Atomic(() => Club.Apply(db, player, new ClubAction(action, Peer: other)));
+        await Send(a, "request", b);
+        await Send(a, "accept", b);
+        await Send(a, "gift", b);
+        Assert.Equal(1500, (await db.Users.SingleAsync(u => u.Id == a)).Coins);
+        await Send(b, "accept", a);
+        await Send(a, "gift", b);
+        await Send(a, "gift", b);
+        Assert.Equal(1490, (await db.Users.SingleAsync(u => u.Id == a)).Coins);
+        Assert.Equal(1510, (await db.Users.SingleAsync(u => u.Id == b)).Coins);
+        Assert.Equal(0, await db.Set<Journal>().SumAsync(j => j.Delta));
+    }
+
+    [Fact]
+    public async Task ThirdQualifyingWinAwardsFiveGemsExactlyOnce()
+    {
+        await Start();
+        db.AddRange(new Journal { Player = black, Key = "clubwin:prior1" },
+            new Journal { Player = black, Key = "clubwin:prior2" });
+        await db.SaveChangesAsync();
+        var version = 1;
+        foreach (var san in new[] { "a3", "a6", "b3", "b6", "c3", "c6", "f3", "e5", "g4", "Qh4#" })
+        {
+            await Move(version % 2 == 1 ? white : black, san, version++);
+        }
+        await Move(black, "Qh4#", 10);
+        var player = await db.Users.SingleAsync(u => u.Id == black);
+        Assert.Equal(2, player.Stars);
+        Assert.Equal(15, player.Gems);
+        Assert.Equal(1, await db.Set<Journal>().CountAsync(j => j.Key.StartsWith("level:")));
+    }
+
     private async Task Start(string? prior = null)
     {
         await Task.WhenAll(Task.Run(()=>Queue(a,100,prior)),Task.Run(()=>Queue(b,100,prior)));
@@ -52,6 +104,18 @@ public sealed class ArenaTests : IAsyncLifetime
     }
     private Task<Chess.Application.Common.Interfaces.GameRoomSnapshot> Move(Guid id,string san,int version) =>
         Service.Play(id,id.ToString(),true,code,id==white?"w":"b",san,version);
+
+    [Fact]
+    public async Task InvalidPrizeStopsReservationBeforeAnyCoinsMove()
+    {
+        var category = await db.Set<Category>().SingleAsync(c => c.Stake == 100);
+        category.Prize = 201;
+        await db.SaveChangesAsync();
+        await Assert.ThrowsAsync<HubException>(() => Queue(a));
+        Assert.Empty(db.Set<Seat>());
+        Assert.Empty(db.Set<Journal>());
+        Assert.Equal(1500, (await db.Users.SingleAsync(u => u.Id == a)).Coins);
+    }
 
     [Fact]
     public async Task DuplicateAndInsufficientFundsCannotReserveTwice()

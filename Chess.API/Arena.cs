@@ -39,7 +39,9 @@ public sealed class Arena(ChessDbContext db, IGameRoomService rooms, TimeProvide
 
     private void Pay(User u, Seat s, string kind, int amount)
     {
-        u.Coins = checked(u.Coins + amount);
+        var balance = checked(u.Coins + amount);
+        if (balance < 0) throw new HubException("Insufficient coins.");
+        u.Coins = balance;
         Record(u.Id, $"{kind}:{s.Ticket}", s.Room ?? $"{s.Stake}/{s.Minutes}", amount);
     }
 
@@ -49,7 +51,7 @@ public sealed class Arena(ChessDbContext db, IGameRoomService rooms, TimeProvide
     public Task<bool> Queue(Guid id, string connection, int stake, int minutes, int ping, string? rematch = null) => Atomic(async () =>
     {
         var u = await Account(id);
-        if (minutes is not (1 or 5 or 15 or 30) || ping is < 0 or > 800) throw new HubException("Unsupported clock or high latency.");
+        if (minutes is not (1 or 5 or 10 or 15 or 30) || ping is < 0 or > 800) throw new HubException("Unsupported clock or high latency.");
         if (await Seats.AnyAsync(s => s.Player == id) || await db.GameRooms.AnyAsync(r =>
             r.GameStatus == "InProgress" && (r.WhitePlayerId == id || r.BlackPlayerId == id)))
             throw new HubException("Already playing or queued.");
@@ -58,6 +60,8 @@ public sealed class Arena(ChessDbContext db, IGameRoomService rooms, TimeProvide
             throw new HubException("Please wait before searching again.");
         var category = await db.Set<Category>().SingleOrDefaultAsync(c => c.Enabled && c.Stake == stake)
             ?? throw new HubException("Category unavailable.");
+        if (stake is < 0 or > 1_000_000 || category.Prize < 0 || category.Prize > 2 * stake)
+            throw new HubException("Category unavailable.");
         if (u.Coins < stake) throw new HubException("Insufficient coins.");
         if (rematch != null && !await db.GameRooms.AnyAsync(r => r.Code == rematch && r.Stake == stake && r.Minutes == minutes &&
             (r.WhitePlayerId == id || r.BlackPlayerId == id) && r.GameStatus != "InProgress" && r.GameStatus != "Ready"))
@@ -121,7 +125,7 @@ public sealed class Arena(ChessDbContext db, IGameRoomService rooms, TimeProvide
             }
         }
         return new RoomJoinResult(true, null, code, white ? "w" : "b", Snapshot(room))
-        { Opponent = new { opponent.DisplayName, opponent.AvatarKey, rating = Rating(opponent) } };
+        { Opponent = new { opponent.DisplayName, opponent.AvatarKey, opponent.Stars, rating = Rating(opponent) } };
     });
 
     public GameRoomSnapshot Snapshot(GameRoom r) => new(r.Code, r.WhitePlayerId, r.BlackPlayerId, r.CurrentTurn,
@@ -157,6 +161,17 @@ public sealed class Arena(ChessDbContext db, IGameRoomService rooms, TimeProvide
                 user.CurrentWinStreak = win ? user.CurrentWinStreak + 1 : 0;
                 user.BestWinStreak = Math.Max(user.BestWinStreak, user.CurrentWinStreak);
             }
+            if (win && r.MoveHistory.Split(',', StringSplitOptions.RemoveEmptyEntries).Length >= 10)
+            {
+                var wins = await Log.CountAsync(j => j.Player == user.Id && j.Key.StartsWith("clubwin:")) + 1;
+                Record(user.Id, "clubwin:" + r.Id, wins.ToString());
+                if (wins % 3 == 0)
+                {
+                    user.Stars = checked(user.Stars + 1);
+                    user.Gems = checked(user.Gems + 5);
+                    Record(user.Id, "level:" + r.Id, "5 gems");
+                }
+            }
             Pay(user, seat, "settle", win ? seat.Prize : r.GameStatus is "Draw" or "Cancelled" ? seat.Stake : 0);
             Seats.Remove(seat);
         }
@@ -174,7 +189,7 @@ public sealed class Arena(ChessDbContext db, IGameRoomService rooms, TimeProvide
             if (await Log.AnyAsync(j => j.Key == key && j.Detail == color + san)) return Snapshot(room);
             if (room.GameStatus != "InProgress" || !await Seats.AnyAsync(s => s.Player == id && s.Connection == connection && s.Room == code))
                 throw new HubException("Inactive session.");
-            Charge(room, Now);
+            if (san != "resign" || Now >= room.Tick) Charge(room, Now);
             if (room.WhiteMs == 0 || room.BlackMs == 0)
             {
                 await Finish(room, room.WhiteMs == 0 ? "Black wins" : "White wins");

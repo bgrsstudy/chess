@@ -17,7 +17,7 @@ public static class ArenaEndpoints
             if (!Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id)) return Results.Unauthorized();
             var user = await db.Users.SingleOrDefaultAsync(u => u.Id == id && u.IsActive);
             if (user == null) return Results.Forbid();
-            var owner = user.Role == UserRole.Owner;
+            var owner = user.IsEmailVerified && user.Role == UserRole.Owner;
             var categories = await db.Set<Category>().Where(c => owner || c.Enabled).OrderBy(c => c.Stake)
                 .Select(c => new { c.Stake, c.Enabled, c.Prize,
                     waiting = db.Set<Seat>().Count(s => s.Stake == c.Stake && s.Room == null && s.Offline == null),
@@ -42,7 +42,7 @@ public static class ArenaEndpoints
         api.MapPut("", async (Category input, ClaimsPrincipal principal, ChessDbContext db, Arena arena) =>
         {
             if (!Guid.TryParse(principal.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ||
-                !await db.Users.AnyAsync(u => u.Id == id && u.Role == UserRole.Owner && u.IsActive)) return Results.Forbid();
+                !await db.Users.AnyAsync(u => u.Id == id && u.Role == UserRole.Owner && u.IsActive && u.IsEmailVerified)) return Results.Forbid();
             if (input.Stake is < 0 or > 1000000 || input.Prize < 0 || input.Prize > 2 * input.Stake) return Results.BadRequest();
             await arena.Atomic(async () =>
             {

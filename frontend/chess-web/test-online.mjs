@@ -7,7 +7,7 @@ const url = process.argv[2];
 const register = async name => {
   const response = await fetch(url + '/api/auth/register', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email: name + '@example.test', password: 'Test-only123!', displayName: name }),
+    body: JSON.stringify({ email: name + '@example.test', password: 'local game integration test', displayName: name }),
   });
   assert.equal(response.status, 200);
   return (await response.json()).token;
@@ -34,6 +34,15 @@ assert.equal((await account('player/games/practice', 'POST', practice)).status, 
 practice.moves.push('Qh4#');
 assert.equal((await account('player/games/practice', 'POST', practice)).status, 200);
 assert.equal((await account('player/games/practice', 'POST', practice)).status, 409);
+const catalog = await (await account('club')).json();
+assert.deepEqual(catalog.prices, [100, 200, 520]);
+const exchange = {action: 'exchange', tier: 100, request: '5ca42516-e4b3-481e-b18a-aa4a6dbbc51f'};
+for (let i = 0; i < 2; i++) assert.equal((await account('club', 'POST', exchange)).status, 200);
+assert.equal((await account('club', 'POST', {action: 'chest', tier: 0})).status, 200);
+const inventory = await (await account('club')).json();
+assert.deepEqual(inventory.owned, ['0']);
+assert.equal(inventory.coins, catalog.coins - 1000);
+assert.equal(inventory.gems, catalog.gems);
 const profile = await (await account('profile')).json();
 assert.equal(profile.dailyClaimed, true);
 assert.equal(profile.avatarKey, 'bn');

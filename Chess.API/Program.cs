@@ -21,7 +21,7 @@ builder.Services
     .ValidateDataAnnotations()
     .ValidateOnStart();
 
-builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection(JwtOptions.SectionName));
+
 builder.Services.Configure<OwnerSetupOptions>(builder.Configuration.GetSection(OwnerSetupOptions.SectionName));
 
 var corsOptions = builder.Configuration
@@ -44,12 +44,17 @@ builder.Services.AddCors(options =>
 
 // JWT Authentication
 var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
-if (builder.Environment.IsProduction() && Encoding.UTF8.GetByteCount(jwtOptions.SigningKey ?? "") < 32)
-    throw new InvalidOperationException("Configure Jwt__SigningKey with at least 32 bytes before starting production.");
-
-var signingKey = string.IsNullOrWhiteSpace(jwtOptions.SigningKey)
-    ? "development-only-placeholder-key-change-in-production-32bytes"
-    : jwtOptions.SigningKey;
+if (string.IsNullOrWhiteSpace(jwtOptions.SigningKey) ||
+    Encoding.UTF8.GetByteCount(jwtOptions.SigningKey) < 32 ||
+    jwtOptions.SigningKey.Contains("placeholder", StringComparison.OrdinalIgnoreCase))
+{
+    if (!builder.Environment.IsDevelopment())
+        throw new InvalidOperationException("Configure a random Jwt__SigningKey of at least 32 bytes.");
+    jwtOptions.SigningKey = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(48));
+}
+builder.Services.AddSingleton<Microsoft.Extensions.Options.IOptions<JwtOptions>>(
+    Microsoft.Extensions.Options.Options.Create(jwtOptions));
+var signingKey = jwtOptions.SigningKey;
 
 builder.Services
     .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
@@ -67,6 +72,8 @@ builder.Services
         };
         options.TokenValidationParameters = new TokenValidationParameters
         {
+            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+            ClockSkew = TimeSpan.FromSeconds(30),
             ValidateIssuer = true,
             ValidateAudience = true,
             ValidateLifetime = true,
@@ -78,13 +85,22 @@ builder.Services
     });
 
 builder.Services.AddAuthorization();
+builder.AddTrafficProtection();
+builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 
 // Clean Architecture DI
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
 
 // SignalR
-builder.Services.AddSignalR(options => options.AddFilter(new GameRateFilter()));
+builder.Services.AddSingleton<GameRateFilter>();
+builder.Services.AddSignalR(options =>
+{
+    options.EnableDetailedErrors = false;
+    options.MaximumReceiveMessageSize = 32 * 1024;
+    options.MaximumParallelInvocationsPerClient = 1;
+    options.AddFilter<GameRateFilter>();
+});
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<Arena>();
 builder.Services.AddHostedService<ArenaWorker>();
@@ -96,6 +112,23 @@ builder.Services.AddSwaggerGen();
 var app = builder.Build();
 
 app.UseMiddleware<GlobalExceptionMiddleware>();
+
+// Accept forwarding information only from explicitly configured ingress addresses.
+var proxies = builder.Configuration.GetSection("Traffic:KnownProxies").Get<string[]>() ?? [];
+if (proxies.Length > 0)
+{
+    var forwarding = new ForwardedHeadersOptions
+    {
+        ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor |
+            Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto,
+        ForwardLimit = 1
+    };
+    forwarding.KnownProxies.Clear();
+    forwarding.KnownIPNetworks.Clear();
+    foreach (var proxy in proxies) forwarding.KnownProxies.Add(System.Net.IPAddress.Parse(proxy));
+    app.UseForwardedHeaders(forwarding);
+}
+if (!app.Environment.IsDevelopment()) app.UseHsts();
 
 // Structured request logging
 app.Use(async (context, next) =>
@@ -119,7 +152,23 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors("FrontendPolicy");
+app.Use(TrafficProtection.ProtectRequests);
 app.UseAuthentication();
+app.UseRateLimiter();
+app.Use(async (context, next) =>
+{
+    if (context.User.Identity?.IsAuthenticated == true)
+    {
+        var id = GetUserId(context.User);
+        var db = context.RequestServices.GetRequiredService<Chess.Infrastructure.Persistence.ChessDbContext>();
+        if (id is null || !await db.Users.AnyAsync(u => u.Id == id.Value && u.IsActive, context.RequestAborted))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
+    }
+    await next();
+});
 app.UseAuthorization();
 
 static Guid? GetUserId(ClaimsPrincipal user)
@@ -140,7 +189,7 @@ app.MapGet("/health", async (IDatabaseHealthService dbHealth, CancellationToken 
         {
             status = dbResult.IsHealthy ? "healthy" : "unhealthy",
             provider = dbResult.Provider,
-            message = dbResult.Message
+            message = app.Environment.IsDevelopment() ? dbResult.Message : null
         },
         timestamp = DateTimeOffset.UtcNow
     };
@@ -383,6 +432,7 @@ app.MapPost("/api/rewards/claim", async (
         entity.Coins = checked(entity.Coins + 200);
         db.Set<Chess.Domain.Entities.Journal>().Add(new() { Key = $"daily:{entity.Id}:{today:yyyyMMdd}", Player = entity.Id, Delta = 200 });
     }
+    else return Results.Ok(new { entity.Coins, entity.Gems, entity.Stars });
     entity.UpdatedAtUtc = DateTimeOffset.UtcNow;
     try { await db.SaveChangesAsync(ct); }
     catch (Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException) { return Results.Conflict(); }
@@ -471,6 +521,7 @@ app.MapPost("/api/games/{roomId}/ai/explain", async (
 
 // SignalR hub
 app.MapArena();
+app.MapClub();
 app.MapPlayerGames();
 app.MapHub<GameHub>("/hubs/game", options => options.CloseOnAuthenticationExpiration = true);
 
