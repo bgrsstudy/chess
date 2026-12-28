@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { CameraCoach } from './CameraCoach';
 
 interface CameraAnalyzerProps {
   onSnapshot?: (dataUrl: string) => void;
@@ -73,7 +74,14 @@ export function CameraAnalyzer({ onSnapshot, remoteFrame = null, fullPage = fals
         diff += Math.abs(frame[i] - prevFrameRef.current[i]);
       }
       const avgDiff = diff / (frame.length / step);
-      if (avgDiff < 12) return; // board hasn't changed enough yet
+      // A pawn move changes only a small part of the image.
+      if (avgDiff < 12) {
+        let changed = 0;
+        for (let i = 0; i < frame.length; i += step) {
+          if (Math.abs(frame[i] - prevFrameRef.current[i]) > 45) changed++;
+        }
+        if (changed < 24) return;
+      }
     }
 
     prevFrameRef.current = new Uint8ClampedArray(frame);
@@ -176,6 +184,11 @@ export function CameraAnalyzer({ onSnapshot, remoteFrame = null, fullPage = fals
             className={`w-full rounded ${fullPage ? 'max-h-[420px] object-contain' : 'max-h-64 object-cover'}`}
           />
         </div>
+      )}
+
+      {(active ? captures[0]?.url : remoteFrame || captures[0]?.url) && (
+        <CameraCoach key={myColor} side={myColor}
+          frame={active ? captures[0].url : remoteFrame || captures[0].url} />
       )}
 
       {captures.length > 0 && (
