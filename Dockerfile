@@ -1,3 +1,11 @@
+FROM node:22-bookworm-slim AS web
+WORKDIR /web
+COPY frontend/chess-web/package*.json ./
+RUN npm ci
+COPY frontend/chess-web/index.html frontend/chess-web/tsconfig.json frontend/chess-web/vite.config.ts ./
+COPY frontend/chess-web/src/ src/
+COPY frontend/chess-web/public/ public/
+RUN VITE_API_BASE_URL="" npm run build
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
@@ -23,6 +31,7 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends stockfish && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /app/publish .
+COPY --from=web /web/dist/ ./wwwroot/
 
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080

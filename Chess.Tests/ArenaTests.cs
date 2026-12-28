@@ -89,6 +89,26 @@ public sealed class ArenaTests : IAsyncLifetime
         Assert.Equal(1, await db.Set<Journal>().CountAsync(j => j.Key.StartsWith("level:")));
     }
 
+    [Fact]
+    public async Task FriendGameDoesNotBlockGardenOrCreateDuplicateSeats()
+    {
+        db.GameRooms.Add(new GameRoom { Code = "FRIEND", WhitePlayerId = a, BlackPlayerId = b,
+            GameStatus = "InProgress", Stake = null });
+        await db.SaveChangesAsync();
+        Assert.True(await Queue(a, 0));
+        await Assert.ThrowsAsync<HubException>(() => Queue(a, 0));
+        for (var i = 0; i < 6; i++)
+        {
+            clock.Now = clock.Now.AddSeconds(6);
+            Assert.Empty(await Service.Sweep());
+            Assert.Equal("", await Service.Sync(a, a.ToString()));
+        }
+        await Queue(b, 0);
+        var match = Assert.Single(await Service.Sweep());
+        Assert.Equal(match.RoomCode, await Service.Sync(a, "reconnected"));
+        Assert.Equal("InProgress", (await db.GameRooms.SingleAsync(r => r.Code == "FRIEND")).GameStatus);
+    }
+
     private async Task Start(string? prior = null)
     {
         await Task.WhenAll(Task.Run(()=>Queue(a,100,prior)),Task.Run(()=>Queue(b,100,prior)));

@@ -1,3 +1,4 @@
+import { Arena, Clocks, type Times } from './components/Arena';
 import { PlayerPanel } from './components/PlayerPanel';
 import { api } from './lib/api';
 import { useEffect, useRef, useState } from 'react';
@@ -46,6 +47,16 @@ function Layout({ children }: { children: React.ReactNode }) {
                 </Link>
               </>
             )}
+            <a
+              href={`${import.meta.env.BASE_URL}chess-c7b6f3a10c.apk`}
+              download="Chess-Android.apk"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#D4AF37] px-3 font-semibold text-[#121212] transition-colors hover:bg-[#E8C85C] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#D4AF37]"
+            >
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+              </svg>
+              Download Android APK (test build)
+            </a>
           </nav>
         </div>
       </header>
@@ -200,10 +211,12 @@ function RegisterPage() {
         />
         <input
           type="password"
+          minLength={15}
+          maxLength={256}
           required
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="Password"
+          placeholder="Password (15 to 256 characters)"
           className="w-full rounded border border-[#2A2A2A] bg-[#121212] px-3 py-2 text-sm focus:border-[#D4AF37] focus:outline-none"
         />
         {error && <p className="text-sm text-red-400">{error}</p>}
@@ -219,7 +232,8 @@ function RegisterPage() {
   );
 }
 
-interface RoomState {
+interface RoomState extends Times {
+  stake?:number; minutes:number; pgn:string;
   moveDurationMs?: number;
   roomCode: string;
   boardFen: string;
@@ -229,36 +243,37 @@ interface RoomState {
 }
 
 function DashboardPage() {
+  const { user, loading } = useAuth();
+  if (loading) return <p>Loading dashboard…</p>;
+  return <PlayerDashboard key={user?.id ?? 'guest'} />;
+}
+
+function PlayerDashboard() {
   const { user } = useAuth();
-  const isOwner = isOwnerRole(user?.role);
+  const sessionKey = user ? 'chess_active_session:' + user.id : null;
+  const isOwner = isOwnerRole(user?.role) && user?.canUseAssistant === true;
   const [fen, setFen] = useState('rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1');
   const [externalFen, setExternalFen] = useState<string | null>(null);
-  const [roomId, setRoomId] = useState(() => {
-    try {
-      const saved = localStorage.getItem('chess_join_code');
-      return saved || 'demo-room';
-    } catch {
-      return 'demo-room';
-    }
-  });
-  const [joinCode, setJoinCode] = useState(() => {
-    try {
-      return localStorage.getItem('chess_join_code') || '';
-    } catch {
-      return '';
-    }
-  });
+  const [roomId, setRoomId] = useState('demo-room');
+  const [joinCode, setJoinCode] = useState('');
   const [gameMode, setGameMode] = useState<'ai' | 'friend' | 'random'>('friend');
   const [aiDifficulty, setAiDifficulty] = useState<'easy' | 'medium' | 'hard' | 'insane' | 'unbeatable'>('easy');
   const [playerColor, setPlayerColor] = useState<'w' | 'b'>('w');
   const [strategyLog, setStrategyLog] = useState<{ moveNo: number; mode: string; difficulty: string; fen: string }[]>([]);
   const [suggestedMove, setSuggestedMove] = useState<string | null>(null);
   const [suggestedEval, setSuggestedEval] = useState<string | null>(null);
-  const [session, setSession] = useState<{ code: string; preference: string } | null>(() => {
+  const [session, setSession] = useState<{ code: string; preference: string; stake?:number; minutes?:number; rematch?:string; resumeOnly?:boolean } | null>(() => {
     try {
-      if (!getStoredToken()) return null;
-      const raw = localStorage.getItem('chess_active_session');
-      return raw ? (JSON.parse(raw) as { code: string; preference: string }) : null;
+      if (!sessionKey || !getStoredToken()) return null;
+      const raw = localStorage.getItem(sessionKey);
+      if (!raw) {
+        // Only Sync can recover an old matchmaking session for this account.
+        const prior = JSON.parse(localStorage.getItem('chess_active_session') ?? 'null');
+        return prior?.code === '' ? { code: '', preference: 'w', resumeOnly: true } : null;
+      }
+      const saved = JSON.parse(raw);
+      if (typeof saved?.code !== 'string' || !['w', 'b'].includes(saved.preference)) return null;
+      return { ...saved, resumeOnly: true };
     } catch {
       return null;
     }
@@ -270,25 +285,30 @@ function DashboardPage() {
   const [notice, setNotice] = useState('');
   const send = useRef<(san: string) => void>(() => {});
   const online = session !== null;
+  const [ply,seek]=useState<number>();
+  const [lobby,showLobby]=useState(false);
+  const [opponent,setOpponent]=useState<{displayName:string;rating:number;avatarKey?:string}>();
+  const hub=useRef<signalR.HubConnection|null>(null);
+  function queue(stake:number,minutes:number,rematch=""){
+    startGame("random","");
+    setSession({code:"",preference:"w",stake,minutes,rematch});
+    showLobby(false);
+  }
   const [saved, setSaved] = useState(0);
-
   useEffect(() => {
     try {
-      if (joinCode) localStorage.setItem('chess_join_code', joinCode);
-      else localStorage.removeItem('chess_join_code');
+      // Old entries had no player identity and could belong to another account.
+      localStorage.removeItem('chess_join_code');
+      localStorage.removeItem('chess_active_session');
+      if (!sessionKey) return;
+      if (!session) localStorage.removeItem(sessionKey);
+      else if (!session.code || roomStatus === 'connected') {
+        localStorage.setItem(sessionKey, JSON.stringify(session));
+      }
     } catch {
-      // ignore storage errors
+      // Storage is optional. Room membership remains server-controlled.
     }
-  }, [joinCode]);
-
-  useEffect(() => {
-    try {
-      if (session) localStorage.setItem('chess_active_session', JSON.stringify(session));
-      else localStorage.removeItem('chess_active_session');
-    } catch {
-      // ignore storage errors
-    }
-  }, [session]);
+  }, [session, sessionKey, roomStatus]);
 
   useEffect(() => {
     if (!session) return;
@@ -297,6 +317,8 @@ function DashboardPage() {
     let code = session.code;
     let color = session.preference;
     let version = -1;
+    let lastPosition = '';
+    let finished=false;
     const token = getStoredToken();
     const guestId = (() => {
       try {
@@ -317,37 +339,65 @@ function DashboardPage() {
       .withAutomaticReconnect([0, 1000, 2000, 5000, 10000])
       .configureLogging(signalR.LogLevel.Warning)
       .build();
+    hub.current=connection;
     connection.serverTimeoutInMilliseconds = 60000;
     connection.keepAliveIntervalInMilliseconds = 15000;
 
     function update(snapshot: RoomState) {
       if (!active || snapshot.roomCode !== code || snapshot.version < version) return;
       version = snapshot.version;
+      finished=!["Ready","InProgress","Waiting"].includes(snapshot.gameStatus);
       setState(snapshot);
-      setFen(snapshot.boardFen);
+      if (snapshot.boardFen !== lastPosition) setSuggestedMove(null);
+      lastPosition = snapshot.boardFen;
       setExternalFen(snapshot.boardFen);
-      setSuggestedMove(null);
       setNotice(snapshot.gameStatus === 'Waiting' ? 'Waiting for opponent' :
         snapshot.gameStatus === 'InProgress' ? '' : snapshot.gameStatus);
     }
 
     function failed(err?: unknown) {
       if (!active) return;
+      const msg = err instanceof Error ? err.message : '';
+      if (/\broom is full\b/i.test(msg)) {
+        active = false;
+        setSession(null);
+        setRoomStatus('offline');
+        setState(null);
+        setExternalFen(null);
+        setRoomId('demo-room');
+        setJoinCode('');
+        setNotice('Room ' + code + ' already has two players. Enter another code or choose New Room.');
+        return;
+      }
       console.error('Online game error:', err);
       setRoomStatus('offline');
-      const msg = err instanceof Error ? err.message : '';
       setNotice(msg ? `Could not enter game: ${msg}` : 'Could not enter game. Check your login and room code, then retry.');
     }
 
     async function enter() {
       if (!active) return;
+      if (code && session?.resumeOnly && version === -1) {
+        setRoomId(code);
+        setJoinCode(code);
+      }
       if (!code) {
         setNotice('Finding an opponent...');
-        await connection.invoke('FindRandomMatch');
+        const t=performance.now();
+        const existing=await connection.invoke<string|null>("Sync");
+        if(!active) return;
+        if(existing){code=existing;return enter()}
+        if (existing === null && session?.resumeOnly) {
+          setSession(null);
+          setNotice('No active match. Choose an entry to search again.');
+          showLobby(true);
+          return;
+        }
+        if(existing===null) await connection.invoke("Search",session?.stake??0,session?.minutes??5,Math.round(performance.now()-t),session?.rematch??"");
         return;
       }
-      const result = await connection.invoke<{ assignedColor: 'w' | 'b'; state: RoomState }>('EnterGame', code, color);
+      const result = await connection.invoke<{ assignedColor: 'w' | 'b'; state: RoomState; opponent?:typeof opponent }>('EnterGame', code, color);
       if (!active) return;
+      setOpponent(result.opponent);
       color = result.assignedColor;
       setPlayerColor(result.assignedColor);
       setRoomId(code);
@@ -362,27 +412,51 @@ function DashboardPage() {
     }
 
     send.current = async (san) => {
-      if (busy || !active || connection.state !== signalR.HubConnectionState.Connected) return;
+      if (busy || !active || connection.state !== signalR.HubConnectionState.Connected) {
+        if (san === 'resign') setNotice('Resignation not confirmed. Please try again.');
+        return;
+      }
       busy = true;
       try {
         update(await connection.invoke<RoomState>('Play', code, color, san, version));
       } catch {
         await enter().catch(failed);
+        if (san === 'resign' && !finished) setNotice('Resignation not confirmed. Please try again.');
       } finally {
         busy = false;
       }
     };
     connection.on('GameState', update);
     connection.on('MatchFound', (match: string) => {
+      if(code || session?.code) return;
       code = match;
       enter().catch(failed);
     });
     connection.on('MatchFailed', failed);
     connection.onreconnecting(() => { if (active) setRoomStatus('connecting'); });
-    connection.onreconnected(() => enter().catch(failed));
+    const restore=async()=>{
+      if(!session?.code){
+        const current=await connection.invoke<string|null>("Sync");
+        if (current) code = current;
+        if(!code && current===null){setNotice("Search ended");setSession(null);return}
+        if(!code) return;
+      }
+      await enter();
+    };
+    const heartbeat=setInterval(()=>{
+      if(!finished && !session?.code && connection.state===signalR.HubConnectionState.Connected)
+        connection.invoke<string|null>("Sync").then(current=>{
+          if(!active)return;
+          if(current && !code){code=current;void enter().catch(failed)}
+          if(current===null && code && !finished)void enter().catch(failed);
+          if(current===null && !code){setSession(null);setNotice("Search ended")}
+        }).catch(failed)
+    },7000);
+    connection.onreconnected(() => restore().catch(failed));
     connection.onclose(failed);
     connection.start().then(enter).catch(failed);
     return () => {
+      clearInterval(heartbeat);
       active = false;
       send.current = () => {};
       void connection.stop();
@@ -394,6 +468,7 @@ function DashboardPage() {
       setNotice('Sign in to play random match.');
       return;
     }
+    seek(undefined);
     setGameMode(mode);
     setState(null);
     setNotice('');
@@ -417,7 +492,8 @@ function DashboardPage() {
   }
 
   function handleJoinRandom() {
-    startGame('random', '');
+    if(!getStoredToken()){setNotice('Sign in to play random match.');return}
+    showLobby(true);
   }
 
   function handleExportCsv() {
@@ -470,7 +546,7 @@ function DashboardPage() {
             ))}
           </fieldset>
         )}
-        {isOwner && (
+        {isOwner && !online && (
           <button
             type="button"
             onClick={handleExportCsv}
@@ -498,9 +574,11 @@ function DashboardPage() {
 
         <form onSubmit={handleJoinRoom} className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-[#A8A8A0]">
-            Room: <strong className="text-[#D4AF37]">{roomId}</strong> {notice}
+            {online && roomId && <>Room: <strong className="text-[#D4AF37]">{roomId}</strong> </>}
+            <span role="status">{notice}</span>
           </span>
           <span
+            hidden={!online}
             className={`rounded px-2 py-0.5 text-[10px] uppercase tracking-wider ${
               roomStatus === 'connected'
                 ? 'bg-emerald-900/50 text-emerald-300'
@@ -543,24 +621,49 @@ function DashboardPage() {
         </form>
       </div>
 
+      {lobby && <Arena base={API_BASE} join={queue}/>}
+      {session?.code==="" && !state && <div className="my-4 flex justify-between rounded-xl bg-zinc-800 p-4">
+        <span className="animate-pulse">♞ {notice || "Connecting…"}</span>
+        <button onClick={async()=>{
+          try{
+            const code=await hub.current?.invoke<string|null>("CancelSearch");
+            if(!code)setSession(null);
+          } catch {setNotice("Reconnect to cancel safely.")}
+        }}>Cancel</button>
+      </div>}
+      {state && state.stake!=null && <section className="my-4 rounded-xl bg-zinc-800 p-4">
+        <p className="animate-pulse">{opponent?.avatarKey||"♞"} {opponent?.displayName} · {opponent?.rating} · You play {playerColor==="w"?"White":"Black"}</p>
+        <Clocks game={state}/>
+        <button onClick={()=>hub.current?.invoke("Report",state.roomCode).then(()=>setNotice("Reported")).catch(()=>setNotice("Report failed"))}>Report player</button>
+        {state.gameStatus==="InProgress" ? <button className="ml-4" onClick={()=>{if(window.confirm("Do you want to resign? Your opponent will win.")) send.current("resign")}}>Resign</button> :
+          state.gameStatus!=="Ready" && <div className="flex gap-4">
+          <strong className="animate-bounce">{state.gameStatus}</strong>
+          <button onClick={()=>queue(state.stake!,state.minutes,state.roomCode)}>Rematch</button>
+          <button onClick={()=>{setSession(null);setState(null);seek(undefined);showLobby(true)}}>Home</button>
+          <label>Replay <input type="range" min={0} max={state.moveHistory.split(",").filter(Boolean).length}
+            value={ply??state.moveHistory.split(",").filter(Boolean).length} onChange={e=>seek(Number(e.target.value))}/></label>
+          <a download="game.pgn" href={"data:text/plain;charset=utf-8,"+encodeURIComponent(state.pgn)}>Replay PGN</a></div>}
+      </section>}
       <div className="grid gap-6 lg:grid-cols-2">
         <ChessBoard
           key={roomId}
           roomId={roomId}
+          onlineStatus={state?.gameStatus}
           externalFen={externalFen}
           flipped={playerColor === 'b'}
           lockedColor={online ? playerColor : null}
           moveDurationMs={online ? state?.moveDurationMs : undefined}
-          onlineHistory={online ? state?.moveHistory ?? '' : undefined}
+          onlineHistory={online ? (state?.moveHistory ?? '').split(',').slice(0,ply).join(',') : undefined}
           onSubmit={online ? (san) => {
             if (roomStatus === 'connected' && state?.gameStatus === 'InProgress') send.current(san);
           } : undefined}
           whiteName={playerColor === 'w' ? (user?.displayName ?? 'White') : 'White'}
-          blackName={playerColor === 'b' ? (user?.displayName ?? 'Black') : 'Black'}
+          blackName={gameMode === 'ai' ? 'Computer' : playerColor === 'b' ? (user?.displayName ?? 'Black') : 'Black'}
           onPracticeEnd={user ? (moves) => {
             api.practice(moves, aiDifficulty).then(() => setSaved(n => n + 1))
               .catch(() => setNotice('Practice result could not be saved.'));
           } : undefined}
+          onPositionChange={setFen}
           onFenChange={(nextFen) => {
             setFen(nextFen);
             setSuggestedMove(null);
@@ -579,8 +682,10 @@ function DashboardPage() {
         {user && <PlayerPanel key={user.id}
           revision={[saved, state?.roomCode, state?.gameStatus].join(':')}
           resume={code => startGame('friend', code)} />}
-        {isOwner && (
+        {isOwner && (!online || state !== null) && (
           <DeveloperAiPanel
+            key={roomId}
+            mode={online ? 0 : gameMode === 'ai' ? 1 : 2}
             roomId={roomId}
             fen={fen}
             onBestMoveSuggested={(move, ev) => {
@@ -602,7 +707,7 @@ function CameraPage() {
   const connRef = useRef<signalR.HubConnection | null>(null);
 
   useEffect(() => {
-    if (!isOwnerRole(user?.role)) return;
+    if (!isOwnerRole(user?.role) || !user?.canUseAssistant) return;
     const token = localStorage.getItem('chess_access_token') ?? '';
     const connection = new signalR.HubConnectionBuilder()
       .withUrl(`${API_BASE}/hubs/game`, { accessTokenFactory: () => token })
@@ -624,9 +729,9 @@ function CameraPage() {
     return () => {
       connection.stop().catch(() => {});
     };
-  }, [roomCode, user?.role]);
+  }, [roomCode, user?.role, user?.canUseAssistant]);
 
-  if (!isOwnerRole(user?.role)) {
+  if (!isOwnerRole(user?.role) || !user?.canUseAssistant) {
     return (
       <section className="mx-auto max-w-md rounded-lg border border-[#2A2A2A] bg-[#181818] p-8 text-center">
         <h1 className="text-xl font-semibold text-[#D4AF37]">OWNER Only</h1>

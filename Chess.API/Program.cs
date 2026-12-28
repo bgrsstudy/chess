@@ -151,6 +151,15 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+if (Directory.Exists(app.Environment.WebRootPath))
+{
+    var types = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+    types.Mappings[".apk"] = "application/vnd.android.package-archive";
+    app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = types });
+    foreach (var path in new[] { "/", "/login", "/register", "/dashboard", "/camera" })
+        app.MapGet(path, () => Results.File(Path.Combine(app.Environment.WebRootPath, "index.html"), "text/html"));
+}
+
 app.UseCors("FrontendPolicy");
 app.Use(TrafficProtection.ProtectRequests);
 app.UseAuthentication();

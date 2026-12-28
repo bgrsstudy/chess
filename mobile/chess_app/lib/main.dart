@@ -1,6 +1,11 @@
+import 'club_style.dart';
+import 'dart:async';
 import 'match_board.dart';
+import 'match_search.dart';
+import 'position_coach.dart';
 import 'package:audioplayers/audioplayers.dart';
-import 'package:flutter/services.dart' show SystemSound, SystemSoundType;
+import 'package:flutter/services.dart'
+    show HapticFeedback, SystemSound, SystemSoundType;
 import 'ai.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'config.dart';
@@ -23,12 +28,14 @@ class AuthUser {
   final String email;
   final String displayName;
   final bool isOwner;
+  final bool canUseAssistant;
 
   const AuthUser({
     required this.id,
     required this.email,
     required this.displayName,
     required this.isOwner,
+    this.canUseAssistant = false,
   });
 
   factory AuthUser.fromJson(Map<String, dynamic> json) {
@@ -39,6 +46,7 @@ class AuthUser {
       email: json['email']?.toString() ?? '',
       displayName: json['displayName']?.toString() ?? 'Player',
       isOwner: isOwner,
+      canUseAssistant: isOwner && json['canUseAssistant'] == true,
     );
   }
 
@@ -59,22 +67,22 @@ class ChessApp extends StatelessWidget {
       title: 'Chess Master',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(useMaterial3: true).copyWith(
-        scaffoldBackgroundColor: const Color(0xFF0B1437),
+        scaffoldBackgroundColor: const Color(0xFF29100B),
         colorScheme: const ColorScheme.dark(
           primary: Color(0xFFFFB82E),
           onPrimary: Color(0xFF0A1128),
           secondary: Color(0xFF3B82F6),
-          surface: Color(0xFF13224F),
+          surface: Color(0xFF482116),
           onSurface: Color(0xFFF8FAFC),
         ),
         appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF0F1B44),
+          backgroundColor: Color(0xFF35150E),
           foregroundColor: Color(0xFFF8FAFC),
           elevation: 2,
           centerTitle: true,
         ),
         cardTheme: CardThemeData(
-          color: const Color(0xFF13224F),
+          color: const Color(0xFF482116),
           elevation: 6,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(18),
@@ -150,12 +158,40 @@ class _AuthGateState extends State<AuthGate> {
             _token = token;
             _user = user;
           });
+          unawaited(_verifySession(token));
         }
       }
     } catch (_) {
       // ignore storage errors
     } finally {
       if (mounted) setState(() => _restoring = false);
+    }
+  }
+
+  Future<void> _verifySession(String token) async {
+    try {
+      final response = await http
+          .get(
+            Uri.parse('$apiBase/api/auth/me'),
+            headers: {'Authorization': 'Bearer $token'},
+          )
+          .timeout(const Duration(seconds: 15));
+      if (!mounted || _token != token) return;
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        await _onLogout();
+      } else if (response.statusCode == 200) {
+        final fresh = AuthUser.fromJson(
+          jsonDecode(utf8.decode(response.bodyBytes)),
+        );
+        if (fresh.id.isEmpty || fresh.id != _user?.id) return;
+        setState(() => _user = fresh);
+        final prefs = await SharedPreferences.getInstance();
+        if (mounted && _token == token) {
+          await prefs.setString(_userKey, jsonEncode(fresh.toJson()));
+        }
+      }
+    } catch (_) {
+      // A network outage should not remove the saved offline profile.
     }
   }
 
@@ -198,6 +234,7 @@ class _AuthGateState extends State<AuthGate> {
       displayName: player.displayName,
       token: token,
       isOwner: player.isOwner,
+      canUseAssistant: player.canUseAssistant,
       onLogout: _onLogout,
       onPlay:
           (mode, {required difficulty, required sound, required tilted}) async {
@@ -340,9 +377,12 @@ class _LoginScreenState extends State<LoginScreen> {
                     TextField(
                       controller: _passCtrl,
                       obscureText: true,
-                      decoration: const InputDecoration(
+                      decoration: InputDecoration(
                         labelText: 'Password',
-                        border: OutlineInputBorder(),
+                        helperText: _isRegister
+                            ? 'Use 15 to 256 characters'
+                            : null,
+                        border: const OutlineInputBorder(),
                       ),
                     ),
                     if (_error != null) ...[
@@ -418,9 +458,8 @@ class _GameScreenState extends State<GameScreen> {
   final ch.Chess _game = ch.Chess();
   String? _selected;
   Set<String> _legalTargets = {};
-  String? _aiResult;
-  bool _analyzing = false;
 
+  MoveHint? _hint;
   HubConnection? _hub;
   bool get _computer => widget.mode == 'computer';
   bool get _online => !_computer && widget.mode != 'local';
@@ -431,12 +470,154 @@ class _GameScreenState extends State<GameScreen> {
   Duration _moveDuration = const Duration(seconds: 1);
   bool _busy = false;
   bool _ready = false;
+  bool get _classicFree => widget.mode == 'classic-free';
+  bool get _arena => widget.mode.startsWith('random');
+  Timer? _pulse;
+  int? _replay;
+  Map? _snapshot, _rival;
+  Widget _replayBar() {
+    final moves = (_snapshot!['moveHistory'] as String)
+        .split(',')
+        .where((s) => s.isNotEmpty)
+        .toList();
+    return Slider(
+      min: 0,
+      max: moves.length.toDouble(),
+      value: (_replay ?? moves.length).toDouble(),
+      divisions: moves.isEmpty ? null : moves.length,
+      onChanged: moves.isEmpty
+          ? null
+          : (value) => setState(() {
+              _replay = value.round();
+              _game.reset();
+              for (final move in moves.take(_replay!)) {
+                _game.move(move);
+              }
+            }),
+    );
+  }
+
+  final _elapsed = Stopwatch();
+  static const _searchEnded = 'Search ended. Try again?';
+  bool _searched = false;
+  int get _delta {
+    final s = _snapshot;
+    if (s == null || s['tick'] == null) return 0;
+    return DateTime.parse(
+          s['serverTime'],
+        ).difference(DateTime.parse(s['tick'])).inMilliseconds +
+        _elapsed.elapsedMilliseconds;
+  }
+
+  String _banner() {
+    final last = (_snapshot!['moveHistory'] as String).split(',').last;
+    if (_status.endsWith('wins')) {
+      return last.contains('#') ? 'Checkmate · $_status' : _status;
+    }
+    if (last.contains('=')) return 'Promotion';
+    if (last.contains('+')) return 'Check';
+    if (last.contains('x')) return 'Capture';
+    return last.isEmpty ? 'Match found' : '';
+  }
+
+  String _clock(String side) {
+    final s = _snapshot!;
+    final left = s[side == 'w' ? 'whiteMs' : 'blackMs'] as int;
+    final seconds =
+        (max(
+                  0,
+                  left -
+                      (_ready && s['currentTurn'] == side ? max(0, _delta) : 0),
+                ) /
+                1000)
+            .ceil();
+    return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, "0")}';
+  }
+
+  void _showSearchStatus(HubConnection hub, Object? error) {
+    final status = searchFailure(hub.state, error);
+    // The next heartbeat confirms the queue or opens the assigned room.
+    if (_arena && status == searchingOpponent) _searched = true;
+    _message(status);
+  }
+
+  Future<void> _heartbeat() async {
+    final wasSearching = _searched;
+    final hub = _hub;
+    if (hub == null || hub.state != HubConnectionState.Connected) return;
+    try {
+      final room = await hub.invoke('Sync') as String?;
+      if (!mounted || hub != _hub) return;
+      if (room != null && room.isNotEmpty && _code.isEmpty) {
+        _code = room;
+        await _enter(hub);
+      } else if (room == '' && _code.isEmpty) {
+        _searched = true;
+        if (_status != searchingOpponent) _message(searchingOpponent);
+      } else if (room == null && wasSearching && _searched && _code.isEmpty) {
+        _message(_searchEnded);
+      }
+    } catch (_) {
+      // A single missed heartbeat doesn't mean the transport disconnected.
+      // SignalR's reconnect and close callbacks own connection state.
+    }
+  }
+
+  Future<void> _action(String action) async {
+    final hub = _hub;
+    if (hub == null) return;
+    try {
+      if (action == 'CancelSearch') {
+        final room = await hub.invoke(action);
+        if (mounted && room == null) Navigator.maybePop(context);
+      } else if (action == 'Report') {
+        await hub.invoke(action, args: [_code]);
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Report received')));
+        }
+      } else {
+        final prior = _code;
+        final s = _snapshot!;
+        setState(() {
+          _code = '';
+          _version = -1;
+          _snapshot = null;
+          _review = false;
+          _rival = null;
+          _checkmateDialogShown = false;
+          _game.reset();
+          _moves.clear();
+          _replay = null;
+          _status = searchingOpponent;
+        });
+        await hub.invoke(
+          'Search',
+          args: [s['stake'] as int, s['minutes'] as int, 0, prior],
+        );
+      }
+    } catch (error) {
+      if (!mounted || hub != _hub) return;
+      if (_code.isEmpty) {
+        _showSearchStatus(hub, error);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Action failed. Please try again.')),
+        );
+      }
+    }
+  }
 
   @override
   void initState() {
     super.initState();
+    _loadEquipment();
     if (!_online) return;
-    _code = widget.mode == 'random' ? '' : widget.mode;
+    _code = (_arena || _classicFree) ? '' : widget.mode;
+    if (_arena) {
+      _pulse = Timer.periodic(const Duration(seconds: 6), (_) => _heartbeat());
+    }
     if (_code == 'create') {
       final random = Random.secure();
       _code = List.generate(
@@ -450,6 +631,7 @@ class _GameScreenState extends State<GameScreen> {
   @override
   void dispose() {
     _audio?.dispose();
+    _pulse?.cancel();
     _hub?.stop();
     super.dispose();
   }
@@ -478,11 +660,15 @@ class _GameScreenState extends State<GameScreen> {
     bool current() => mounted && _hub == hub;
     hub.on('MatchFound', (args) {
       if (!current()) return;
+      if ((!_arena && !_classicFree) || _code.isNotEmpty) return;
       _code = args!.first as String;
       _enter(hub);
     });
-    hub.on('MatchFailed', (_) {
-      if (current()) _message('Offline');
+    hub.on('MatchFailed', (args) {
+      if (current() && _code.isEmpty) {
+        final error = args?.firstOrNull;
+        _showSearchStatus(hub, error);
+      }
     });
     hub.on('GameState', (args) {
       if (current()) _apply(args!.first as Map);
@@ -508,18 +694,59 @@ class _GameScreenState extends State<GameScreen> {
 
   Future<void> _enter(HubConnection hub) async {
     try {
-      if (_code.isEmpty) {
-        _message('Finding opponent...');
-        await hub.invoke('FindRandomMatch');
+      if (_classicFree && _code.isEmpty) {
+        _message(searchingOpponent);
+        await findFreeMatch(hub.invoke);
         return;
+      }
+      if (_arena) {
+        final (existing, pingMs) = await syncArena(() async {
+          final watch = Stopwatch()..start();
+          final room = await hub.invoke('Sync') as String?;
+          return (room, watch.elapsedMilliseconds);
+        });
+
+        if (!mounted || hub != _hub) return;
+        if (existing != null && existing.isNotEmpty) _code = existing;
+        if (_code.isEmpty) {
+          _message(searchingOpponent);
+          if (existing == '') {
+            _searched = true;
+          } else if (_searched) {
+            _message(_searchEnded);
+          } else {
+            if (pingMs > maxArenaPingMs) {
+              _message(slowArenaConnection);
+              return;
+            }
+            final parts = widget.mode.split(':');
+            await hub.invoke(
+              'Search',
+              args: [
+                parts.length > 1 ? int.parse(parts[1]) : 0,
+                parts.length > 2 ? int.parse(parts[2]) : 5,
+                pingMs,
+                '',
+              ],
+            );
+            _searched = true;
+          }
+          return;
+        }
       }
       final result =
           await hub.invoke('EnterGame', args: [_code, _color]) as Map;
       if (!mounted || hub != _hub) return;
+      _rival = result['opponent'] as Map?;
       setState(() => _color = result['assignedColor'] as String);
       _apply(result['state'] as Map);
-    } catch (_) {
-      if (mounted && hub == _hub) _message('Offline');
+    } catch (error) {
+      if (!mounted || hub != _hub) return;
+      if ((_arena || _classicFree) && _code.isEmpty) {
+        _showSearchStatus(hub, error);
+      } else if (_snapshot == null || !_ready) {
+        _message('Offline');
+      }
     }
   }
 
@@ -529,8 +756,16 @@ class _GameScreenState extends State<GameScreen> {
     }
     setState(() {
       _version = data['version'] as int;
-      _moveDuration = Duration(milliseconds: data['moveDurationMs'] as int? ?? 1000);
+      _moveDuration = Duration(
+        milliseconds: data['moveDurationMs'] as int? ?? 1000,
+      );
+      _replay = null;
+      _snapshot = data;
+      _elapsed
+        ..reset()
+        ..start();
       _status = data['gameStatus'] as String;
+      if (_arena && widget.sound) HapticFeedback.selectionClick();
       _ready = _status == 'InProgress';
       _restore(data);
       _selected = null;
@@ -540,7 +775,9 @@ class _GameScreenState extends State<GameScreen> {
 
   Future<void> _submit(String san) async {
     final hub = _hub;
-    if (!_ready || _busy || hub == null) return;
+    if ((_delta < 0 && san != 'resign') || !_ready || _busy || hub == null) {
+      return;
+    }
     setState(() => _busy = true);
     try {
       final state = await hub.invoke(
@@ -559,6 +796,94 @@ class _GameScreenState extends State<GameScreen> {
   Map<String, String> _slides = {};
   int _sequence = 0;
   AudioPlayer? _audio;
+  bool _checkmateDialogShown = false;
+
+  String _winnerName(ch.Color winner) {
+    if (_online && _snapshot != null) {
+      final key = winner == ch.Color.WHITE
+          ? 'whitePlayerName'
+          : 'blackPlayerName';
+      final mine = (winner == ch.Color.WHITE) == (_color == 'w');
+      final name =
+          _snapshot![key] ??
+          (mine ? widget.user.displayName : _rival?['displayName']);
+      if (name is String && name.trim().isNotEmpty) return name.trim();
+    }
+    if (_computer) {
+      return winner == ch.Color.WHITE
+          ? widget.user.displayName
+          : 'AI (${widget.difficulty.label})';
+    }
+    return winner == ch.Color.WHITE ? 'White' : 'Black';
+  }
+
+  void _maybeShowCheckmateDialog() {
+    if (_arena || !_game.in_checkmate || _checkmateDialogShown || !mounted) {
+      return;
+    }
+    _checkmateDialogShown = true;
+    final winner = _game.turn == ch.Color.WHITE
+        ? ch.Color.BLACK
+        : ch.Color.WHITE;
+    final winnerName = _winnerName(winner);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          backgroundColor: const Color(0xFF181818),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+            side: BorderSide(
+              color: const Color(0xFFD4AF37).withValues(alpha: 0.6),
+            ),
+          ),
+          scrollable: true,
+          title: const Column(
+            children: [
+              Icon(Icons.emoji_events, size: 48, color: Color(0xFFD4AF37)),
+              SizedBox(height: 10),
+              Text(
+                'Checkmate!',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Color(0xFFD4AF37),
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('Winner', style: TextStyle(color: Colors.white70)),
+              const SizedBox(height: 4),
+              Text(
+                winnerName,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          actionsAlignment: MainAxisAlignment.center,
+          actions: [
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: const Color(0xFFD4AF37),
+                foregroundColor: const Color(0xFF121212),
+              ),
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+    });
+  }
 
   void _animate(ch.Move move, {bool reverse = false}) {
     final from = move.fromAlgebraic;
@@ -580,12 +905,29 @@ class _GameScreenState extends State<GameScreen> {
     if (!widget.sound) return;
     try {
       final player = _audio ??= AudioPlayer();
-      await player.play(
-        AssetSource('move.mp3'),
-        volume: move.captured == null ? .7 : 1,
-      );
+      final mate = _game.in_checkmate;
+      final capture = move.captured != null;
+      if (mate) {
+        HapticFeedback.heavyImpact();
+      } else if (capture) {
+        HapticFeedback.mediumImpact();
+      }
+      final clip = mate
+          ? 'checkmate.wav'
+          : capture
+          ? 'capture.wav'
+          : 'move.mp3';
+      await player.stop();
+      if (!mounted) return;
+      await player.play(AssetSource(clip), volume: mate || capture ? 1 : .7);
       if (mounted) {
-        await player.setPlaybackRate(move.color == ch.Color.WHITE ? 1.45 : .72);
+        await player.setPlaybackRate(
+          mate || capture
+              ? 1
+              : move.color == ch.Color.WHITE
+              ? 1.45
+              : .72,
+        );
       }
     } catch (_) {
       if (mounted) await SystemSound.play(SystemSoundType.click);
@@ -602,6 +944,7 @@ class _GameScreenState extends State<GameScreen> {
       _legalTargets = {};
     });
     _sound(move);
+    _maybeShowCheckmateDialog();
     if (_computer && (_game.turn == ch.Color.BLACK || _game.game_over)) {
       _reply();
     }
@@ -620,6 +963,7 @@ class _GameScreenState extends State<GameScreen> {
         _moves.asMap().entries.every((e) => incoming[e.key] == e.value);
     final single = continued && incoming.length == _moves.length + 1;
     if (!continued) {
+      _checkmateDialogShown = false;
       _game.reset();
       _moves.clear();
     }
@@ -645,6 +989,7 @@ class _GameScreenState extends State<GameScreen> {
     _moves
       ..clear()
       ..addAll(incoming);
+    _maybeShowCheckmateDialog();
   }
 
   int _searchId = 0;
@@ -656,7 +1001,9 @@ class _GameScreenState extends State<GameScreen> {
     }
     final id = ++_searchId;
     final fen = _game.fen;
-    await Future<void>.delayed(_moveDuration + const Duration(milliseconds: 500));
+    await Future<void>.delayed(
+      _moveDuration + const Duration(milliseconds: 500),
+    );
     if (!mounted || id != _searchId) return;
     final move = await compute(chooseReply, (fen, widget.difficulty));
     if (!mounted || id != _searchId || _game.fen != fen || move == null) return;
@@ -700,7 +1047,9 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   Future<void> _onTapSquare(String sq) async {
-    if (_busy || _game.game_over || (_computer && _game.turn == ch.Color.BLACK)) {
+    if (_busy ||
+        _game.game_over ||
+        (_computer && _game.turn == ch.Color.BLACK)) {
       return;
     }
     if (_online &&
@@ -772,7 +1121,10 @@ class _GameScreenState extends State<GameScreen> {
           ),
         ),
       );
-      if (!mounted || choice == null || _game.fen != fen || _selected != start) {
+      if (!mounted ||
+          choice == null ||
+          _game.fen != fen ||
+          _selected != start) {
         return;
       }
       move = options.firstWhere((m) => m.promotion?.name == choice);
@@ -785,38 +1137,299 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
-  Future<void> _analyze() async {
-    setState(() {
-      _analyzing = true;
-      _aiResult = null;
-    });
+  bool _confirming = false;
+  bool _resigned = false;
+
+  bool get _playing => _online
+      ? (_snapshot?['gameStatus'] == 'InProgress')
+      : !_resigned && !_game.game_over;
+
+  Future<void> _confirmResignation() async {
+    if (_confirming || !_playing) return;
+    _confirming = true;
     try {
-      final res = await http.post(
-        Uri.parse('$apiBase/api/games/mobile-room/ai/analyze'),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer ${widget.token}',
-        },
-        body: jsonEncode({'mode': 0, 'fen': _game.fen}),
+      final room = _code;
+      final white = _online
+          ? _color == 'w'
+          : _computer || _game.turn == ch.Color.WHITE;
+      final winner = _winnerName(white ? ch.Color.BLACK : ch.Color.WHITE);
+      final yes = await showDialog<bool>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Do you want to resign?'),
+          content: Text('$winner will win the game.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('No'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('Yes'),
+            ),
+          ],
+        ),
       );
-      if (res.statusCode == 200) {
-        final data = jsonDecode(res.body) as Map<String, dynamic>;
-        setState(() {
-          _aiResult =
-              'Best Move: ${data['bestMove']}  |  Eval: ${data['evaluation']}\n${data['tacticalSummary']}';
-        });
+      if (!mounted || yes != true || !_playing || room != _code) return;
+      if (_online) {
+        await _submit('resign');
+        if (!mounted || room != _code) return;
+        if (_playing) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Resignation not confirmed. Please try again.'),
+            ),
+          );
+          return;
+        }
+        if (_status != (white ? 'Black wins' : 'White wins') ||
+            _game.game_over) {
+          return;
+        }
       } else {
-        setState(() => _aiResult = 'Denied (${res.statusCode})');
+        _searchId++;
+        setState(() => _resigned = true);
       }
-    } catch (e) {
-      setState(() => _aiResult = 'Error: $e');
+      await showDialog<void>(
+        context: context,
+        builder: (dialog) => AlertDialog(
+          title: const Text('Game over'),
+          content: Text('$winner wins by resignation.'),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('OK'),
+            ),
+          ],
+        ),
+      );
+      if (mounted && !_playing && ModalRoute.of(context)?.isCurrent == true) {
+        Navigator.of(context).pop();
+      }
     } finally {
-      if (mounted) setState(() => _analyzing = false);
+      _confirming = false;
     }
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => PopScope<void>(
+    canPop: !_playing,
+    onPopInvokedWithResult: (didPop, result) {
+      if (!didPop && _playing) _confirmResignation();
+    },
+    child: _buildGame(context),
+  );
+
+  int _pieceStyle = 0, _boardStyle = 0;
+  bool _review = false;
+  bool get _finished =>
+      _arena &&
+      _snapshot != null &&
+      const ['White wins', 'Black wins', 'Draw', 'Cancelled'].contains(_status);
+
+  Future<void> _loadEquipment() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    int choice(int slot) {
+      final value = prefs.getInt('style_${widget.user.id}_$slot') ?? 0;
+      return value >= 0 && value < tiers.length ? value : 0;
+    }
+
+    setState(() {
+      _pieceStyle = choice(0);
+      _boardStyle = choice(1);
+    });
+  }
+
+  Widget _playerTile(bool mine, {bool winner = false}) {
+    final avatar = mine ? null : _rival?['avatarKey'];
+    return Expanded(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          titleGold(winner ? 'Winner' : ' ', size: 18, color: gold),
+          Container(
+            width: 94,
+            height: 94,
+            margin: const EdgeInsets.symmetric(vertical: 10),
+            decoration: enamel(mine ? sky : maple, active: winner),
+            child:
+                avatar is String && RegExp(r'^[wb][kqnbrp]$').hasMatch(avatar)
+                ? ChessPiece3D(isWhite: avatar[0] == 'w', type: avatar[1])
+                : Icon(
+                    mine ? Icons.person : Icons.person_outline,
+                    size: 65,
+                    color: Colors.white,
+                  ),
+          ),
+          titleGold(
+            mine
+                ? widget.user.displayName
+                : _rival?['displayName'] ?? 'Opponent',
+            size: 16,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _versus(bool ended) {
+    final mine = _status == (_color == 'w' ? 'White wins' : 'Black wins');
+    final theirs = _status == (_color == 'w' ? 'Black wins' : 'White wins');
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          children: [
+            const ArenaCrest(),
+            titleGold(
+              arenaTitle(_snapshot!['stake'] ?? 0),
+              size: 34,
+              color: gold,
+            ),
+            const SizedBox(height: 20),
+            if (ended)
+              titleGold(_game.in_checkmate ? 'Checkmate!' : _status, size: 22),
+            Row(
+              children: [
+                _playerTile(true, winner: mine),
+                titleGold('VS', size: 32, color: gold),
+                _playerTile(false, winner: theirs),
+              ],
+            ),
+            const SizedBox(height: 24),
+            if (!ended) ...[
+              titleGold('Entry • ${_snapshot!["stake"]} coins each', size: 16),
+              const SizedBox(height: 12),
+              if ((_snapshot!['stake'] ?? 0) > 0) const EntryCoins(),
+              titleGold(
+                _ready
+                    ? 'Starting in ${(-_delta / 1000).ceil()}'
+                    : 'Waiting for both players',
+                size: 22,
+              ),
+            ] else ...[
+              titleGold(
+                '${_moves.length} half-moves  •  ${_snapshot!["minutes"]} min',
+                size: 15,
+              ),
+              const SizedBox(height: 20),
+              plaque('Rematch', () {
+                setState(() => _review = false);
+                _action('Rematch');
+              }, icon: Icons.replay),
+              const SizedBox(height: 12),
+              plaque(
+                'Match analysis',
+                () => setState(() => _review = true),
+                color: sky,
+                icon: Icons.analytics,
+              ),
+              TextButton(
+                onPressed: () => Navigator.maybePop(context),
+                child: const Text('Home'),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _seat(bool mine) {
+    final white = mine ? _color == 'w' : _color != 'w';
+    final side = white ? 'w' : 'b';
+    final name = _online
+        ? (mine
+              ? widget.user.displayName
+              : _rival?['displayName'] ?? (white ? 'White' : 'Black'))
+        : _winnerName(white ? ch.Color.WHITE : ch.Color.BLACK);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      decoration: enamel(ink, radius: 12),
+      child: Row(
+        textDirection: mine ? TextDirection.ltr : TextDirection.rtl,
+        children: [
+          SizedBox(
+            width: 38,
+            height: 38,
+            child: styledPiece(_pieceStyle, white, 'k'),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Align(
+              alignment: mine ? Alignment.centerLeft : Alignment.centerRight,
+              child: titleGold(name, lines: 1, size: 16),
+            ),
+          ),
+          if (_arena && _snapshot != null)
+            StreamBuilder(
+              stream: Stream.periodic(
+                const Duration(milliseconds: 250),
+                (i) => i,
+              ),
+              builder: (_, snap) => titleGold(
+                _clock(side),
+                color: _snapshot!['currentTurn'] == side
+                    ? gold
+                    : Colors.white70,
+                size: 21,
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _searchPanel() {
+    final fee =
+        int.tryParse(widget.mode.split(':').elementAtOrNull(1) ?? '') ?? 0;
+    final live = const [
+      'Connecting...',
+      'Reconnecting...',
+      searchingOpponent,
+    ].contains(_status);
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(20),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Column(
+            children: [
+              const ArenaCrest(knights: true, height: 152),
+              const SizedBox(height: 16),
+              titleGold(arenaTitle(fee), size: 32, color: gold),
+              const SizedBox(height: 24),
+              titleGold(_status, size: 20),
+              const SizedBox(height: 18),
+              if (live)
+                const LinearProgressIndicator(minHeight: 6, color: gold),
+              if (_status == 'Offline')
+                plaque('Retry connection', _connect, color: sky),
+              if (_status == _searchEnded)
+                plaque('Search again', () {
+                  _searched = false;
+                  _connect();
+                }, color: sky),
+              if (_status == slowArenaConnection)
+                plaque('Retry search', _connect, color: sky),
+              const SizedBox(height: 24),
+              plaque(
+                live ? 'Cancel search' : 'Back to lobby',
+                _classicFree || _status == 'Offline' || _status == _searchEnded
+                    ? () => Navigator.maybePop(context)
+                    : () => _action('CancelSearch'),
+                color: ink,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGame(BuildContext context) {
     final turnLabel = _online && !_ready
         ? _status
         : _game.in_draw
@@ -829,7 +1442,7 @@ class _GameScreenState extends State<GameScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: const Color(0xFF181818),
+        backgroundColor: ink,
         title: Text(
           _computer
               ? 'Vs AI - ${widget.difficulty.label}'
@@ -841,25 +1454,7 @@ class _GameScreenState extends State<GameScreen> {
             IconButton(
               tooltip: 'Resign',
               icon: const Icon(Icons.flag),
-              onPressed: () async {
-                final confirmed = await showDialog<bool>(
-                  context: context,
-                  builder: (context) => AlertDialog(
-                    title: const Text('Resign game?'),
-                    actions: [
-                      TextButton(
-                        onPressed: () => Navigator.pop(context),
-                        child: const Text('Cancel'),
-                      ),
-                      FilledButton(
-                        onPressed: () => Navigator.pop(context, true),
-                        child: const Text('Resign'),
-                      ),
-                    ],
-                  ),
-                );
-                if (mounted && confirmed == true) _submit('resign');
-              },
+              onPressed: _confirmResignation,
             ),
           if (!_online)
             IconButton(
@@ -870,6 +1465,7 @@ class _GameScreenState extends State<GameScreen> {
                   _searchId++;
                   if (_game.history.isEmpty) return;
                   var last = _game.history.last.move;
+                  _checkmateDialogShown = false;
                   _game.undo();
                   _moves.removeLast();
                   if (_computer &&
@@ -892,12 +1488,12 @@ class _GameScreenState extends State<GameScreen> {
               onPressed: () {
                 setState(() {
                   _searchId++;
+                  _checkmateDialogShown = false;
                   _game.reset();
                   _slides = {};
                   _moves.clear();
                   _selected = null;
                   _legalTargets = {};
-                  _aiResult = null;
                 });
               },
             ),
@@ -908,141 +1504,288 @@ class _GameScreenState extends State<GameScreen> {
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          children: [
-            if (_online && _code.isNotEmpty)
-              SelectableText(
-                'Room $_code | ${_color == "w" ? "White" : "Black"}',
-              ),
-            if (_online && _status == 'Offline')
-              TextButton(
-                onPressed: _connect,
-                child: const Text('Retry connection'),
-              ),
-            Text(
-              turnLabel,
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: Color(0xFFD4AF37),
-              ),
-            ),
-            CaptureStrip(white: false, history: _game.history),
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 440),
-                child: Transform(
-                  alignment: Alignment.center,
-                  transform: Matrix4.identity()
-                    ..setEntry(3, 2, 1 / 900)
-                    ..rotateX(widget.tilted ? -14 * pi / 180 : 0),
-                  child: AspectRatio(
-                    aspectRatio: 1,
-                    child: Container(
-                      padding: const EdgeInsets.all(6),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFF161618),
-                        border: Border.all(
-                          color: const Color(0xFF3A3A3A),
-                          width: 2,
-                        ),
-                        borderRadius: BorderRadius.circular(12),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Colors.black54,
-                            blurRadius: 24,
-                            offset: Offset(0, 14),
+      body: Wood(
+        child: SafeArea(
+          child: SizedBox.expand(
+            child: (_classicFree || _arena) && _code.isEmpty
+                ? _searchPanel()
+                : _finished && !_review
+                ? _versus(true)
+                : _arena &&
+                      _snapshot != null &&
+                      (_status == 'Ready' || (_ready && _delta < 0))
+                ? _CountIn(
+                    delta: () => _delta,
+                    ready: _ready,
+                    builder: () => _versus(false),
+                    done: () {
+                      if (mounted) setState(() {});
+                    },
+                  )
+                : SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(7, 6, 7, 24),
+                    child: Column(
+                      children: [
+                        if (_arena && _snapshot != null) ...[
+                          Wrap(
+                            children: [
+                              TextButton(
+                                onPressed: () => _action('Report'),
+                                child: const Text('Report player'),
+                              ),
+                              if ([
+                                'White wins',
+                                'Black wins',
+                                'Draw',
+                                'Cancelled',
+                              ].contains(_status)) ...[
+                                TextButton(
+                                  onPressed: () => _action('Rematch'),
+                                  child: const Text('Rematch'),
+                                ),
+                                TextButton(
+                                  onPressed: () => Navigator.maybePop(context),
+                                  child: const Text('Home'),
+                                ),
+                                TextButton(
+                                  onPressed: () => showDialog(
+                                    context: context,
+                                    builder: (_) => AlertDialog(
+                                      title: const Text('Replay PGN'),
+                                      content: SingleChildScrollView(
+                                        child: SelectableText(
+                                          _snapshot!['pgn'],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  child: const Text('Replay PGN'),
+                                ),
+                              ],
+                            ],
                           ),
                         ],
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: MatchBoard(
-                          game: _game,
-                          flipped: _color == 'b',
-                          selected: _selected,
-                          targets: _legalTargets,
-                          onTap: _onTapSquare,
-                          moveDuration: _moveDuration,
-                          slides: _slides,
-                          sequence: _sequence,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            CaptureStrip(white: true, history: _game.history),
-            if (_moves.isNotEmpty)
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 80, maxWidth: 440),
-                child: SingleChildScrollView(
-                  reverse: true,
-                  child: Text(
-                    'Moves: ${_moves.join(", ")}',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: Color(0xffa8a8a0),
-                    ),
-                  ),
-                ),
-              ),
-            if (widget.user.isOwner && !_online) ...[
-              const SizedBox(height: 16),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 440),
-                child: Card(
-                  color: const Color(0xFF181818),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                    side: BorderSide(
-                      color: const Color(0xFFD4AF37).withValues(alpha: 0.5),
-                    ),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(14),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Text(
-                          'Developer AI Panel (OWNER Only)',
-                          style: TextStyle(
-                            color: Color(0xFFD4AF37),
+                        if (_arena &&
+                            _snapshot != null &&
+                            [
+                              'White wins',
+                              'Black wins',
+                              'Draw',
+                              'Cancelled',
+                            ].contains(_status))
+                          Column(
+                            children: [
+                              titleGold(
+                                'Match analysis',
+                                size: 19,
+                                color: gold,
+                              ),
+                              Text(
+                                '${_moves.where((m) => m.contains("x")).length} captures  •  ${_moves.where((m) => m.contains("+") || m.contains("#")).length} checks',
+                              ),
+                              _replayBar(),
+                              Text(
+                                (_replay ?? _moves.length) == 0
+                                    ? 'Starting position'
+                                    : 'Move ${((_replay ?? _moves.length) + 1) ~/ 2}  •  ${_moves[(_replay ?? _moves.length) - 1]}',
+                              ),
+                            ],
+                          ),
+                        if (_arena && _snapshot != null)
+                          TweenAnimationBuilder<double>(
+                            key: ValueKey(_version),
+                            duration: const Duration(milliseconds: 450),
+                            tween: Tween(begin: 0.7, end: 1),
+                            builder: (_, scale, child) =>
+                                Transform.scale(scale: scale, child: child),
+                            child: Text(
+                              _banner(),
+                              style: const TextStyle(
+                                color: Color(0xffe7be6e),
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        if (_online && _code.isNotEmpty)
+                          SelectableText(
+                            'Room $_code | ${_color == "w" ? "White" : "Black"}',
+                          ),
+                        if (_online && _status == 'Offline')
+                          TextButton(
+                            onPressed: _connect,
+                            child: const Text('Retry connection'),
+                          ),
+                        Text(
+                          turnLabel,
+                          style: const TextStyle(
+                            fontSize: 18,
                             fontWeight: FontWeight.bold,
+                            color: Color(0xFFD4AF37),
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: const Color(0xFFD4AF37),
-                            foregroundColor: const Color(0xFF121212),
-                          ),
-                          onPressed: _analyzing ? null : _analyze,
-                          child: Text(
-                            _analyzing
-                                ? 'Analyzing...'
-                                : 'Analyze Position (Stockfish)',
+                        _seat(false),
+                        CaptureStrip(
+                          white: _color == 'b',
+                          history: _game.history,
+                        ),
+                        Center(
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 440),
+                            child: Transform(
+                              alignment: Alignment.center,
+                              transform: Matrix4.identity()
+                                ..setEntry(3, 2, 1 / 900)
+                                ..rotateX(widget.tilted ? -14 * pi / 180 : 0),
+                              child: AspectRatio(
+                                aspectRatio: 1,
+                                child: Container(
+                                  padding: const EdgeInsets.all(6),
+                                  decoration: BoxDecoration(
+                                    color: maple,
+                                    border: Border.all(color: gold, width: 2),
+                                    borderRadius: BorderRadius.circular(12),
+                                    boxShadow: const [
+                                      BoxShadow(
+                                        color: Colors.black54,
+                                        blurRadius: 24,
+                                        offset: Offset(0, 14),
+                                      ),
+                                    ],
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: MatchBoard(
+                                      boardStyle: _boardStyle,
+                                      pieceStyle: _pieceStyle,
+                                      game: _game,
+                                      flipped: _color == 'b',
+                                      hint: _hint,
+                                      selected: _selected,
+                                      targets: _legalTargets,
+                                      onTap: _onTapSquare,
+                                      moveDuration: _moveDuration,
+                                      slides: _slides,
+                                      sequence: _sequence,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                        if (_aiResult != null) ...[
-                          const SizedBox(height: 8),
-                          Text(
-                            _aiResult!,
-                            style: const TextStyle(fontSize: 13),
+                        _seat(true),
+                        CaptureStrip(
+                          white: _color != 'b',
+                          history: _game.history,
+                        ),
+                        if (_moves.isNotEmpty)
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              maxHeight: 80,
+                              maxWidth: 440,
+                            ),
+                            child: SingleChildScrollView(
+                              reverse: true,
+                              child: Text(
+                                'Moves: ${_moves.join(", ")}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: Color(0xffa8a8a0),
+                                ),
+                              ),
+                            ),
+                          ),
+                        if (widget.user.canUseAssistant &&
+                            (!_online || _snapshot != null)) ...[
+                          const SizedBox(height: 16),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 440),
+                            child: Card(
+                              color: const Color(0xFF181818),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                                side: BorderSide(
+                                  color: const Color(
+                                    0xFFD4AF37,
+                                  ).withValues(alpha: 0.5),
+                                ),
+                              ),
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    const Text(
+                                      'Developer AI Panel (OWNER Only)',
+                                      style: TextStyle(
+                                        color: Color(0xFFD4AF37),
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    PositionCoach(
+                                      token: widget.token,
+                                      fen: _game.fen,
+                                      autoAnalyze: !_game.game_over,
+                                      computer: _computer,
+                                      roomCode: _online ? _code : null,
+                                      onHint: (hint) =>
+                                          setState(() => _hint = hint),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
                         ],
                       ],
                     ),
                   ),
-                ),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );
   }
+}
+
+class _CountIn extends StatefulWidget {
+  final int Function() delta;
+  final bool ready;
+  final Widget Function() builder;
+  final VoidCallback done;
+  const _CountIn({
+    required this.delta,
+    required this.ready,
+    required this.builder,
+    required this.done,
+  });
+  @override
+  State<_CountIn> createState() => _CountInState();
+}
+
+class _CountInState extends State<_CountIn> {
+  late final Timer timer;
+  @override
+  void initState() {
+    super.initState();
+    timer = Timer.periodic(const Duration(milliseconds: 200), (t) {
+      if (!widget.ready) return;
+      if (widget.delta() >= 0) {
+        t.cancel();
+        widget.done();
+      } else {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    timer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder();
 }

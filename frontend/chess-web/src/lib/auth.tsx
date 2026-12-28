@@ -7,7 +7,7 @@ function getStoredUser(): AuthUser | null {
   try {
     if (typeof localStorage === 'undefined' || typeof localStorage.getItem !== 'function') return null;
     const raw = localStorage.getItem(USER_KEY);
-    return raw ? (JSON.parse(raw) as AuthUser) : null;
+    return raw ? { ...JSON.parse(raw), canUseAssistant: false } : null;
   } catch {
     return null;
   }

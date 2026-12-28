@@ -1,13 +1,40 @@
+import 'club_style.dart';
 import 'package:chess/chess.dart' as ch;
 import 'package:flutter/material.dart';
 import 'chess_piece_3d.dart';
+
+class MoveHint {
+  final String fen;
+  final String from;
+  final String to;
+  const MoveHint._(this.fen, this.from, this.to);
+
+  static MoveHint? parse(String fen, String uci) {
+    final move = uci.trim().toLowerCase();
+    if (!RegExp(r'^[a-h][1-8][a-h][1-8][qrbn]?$').hasMatch(move)) return null;
+    final from = move.substring(0, 2);
+    final to = move.substring(2, 4);
+    final board = ch.Chess.fromFEN(fen);
+    final legal = board
+        .generate_moves({'square': from})
+        .any(
+          (m) =>
+              m.toAlgebraic == to &&
+              (m.promotion?.name ?? '') == move.substring(4),
+        );
+    return legal ? MoveHint._(fen, from, to) : null;
+  }
+}
 
 class MatchBoard extends StatelessWidget {
   const MatchBoard({
     super.key,
     required this.game,
+    this.boardStyle = 0,
+    this.pieceStyle = 0,
     required this.flipped,
     required this.selected,
+    this.hint,
     required this.targets,
     required this.onTap,
     required this.slides,
@@ -15,8 +42,10 @@ class MatchBoard extends StatelessWidget {
     this.moveDuration = const Duration(seconds: 1),
   });
   final ch.Chess game;
+  final int boardStyle, pieceStyle;
   final bool flipped;
   final String? selected;
+  final MoveHint? hint;
   final Set<String> targets;
   final ValueChanged<String> onTap;
   // Destination -> source, including the second piece when castling.
@@ -49,15 +78,17 @@ class MatchBoard extends StatelessWidget {
   Widget _piece(ch.Piece piece) => FractionallySizedBox(
     widthFactor: .92,
     heightFactor: .92,
-    child: ChessPiece3D(
-      isWhite: piece.color == ch.Color.WHITE,
-      type: piece.type.name,
+    child: styledPiece(
+      pieceStyle,
+      piece.color == ch.Color.WHITE,
+      piece.type.name,
     ),
   );
 
   @override
   Widget build(BuildContext context) {
     final path = _path();
+    final suggestion = hint?.fen == game.fen ? hint : null;
     final checked = game.in_check;
     final kingSelected =
         selected != null && game.get(selected!)?.type == ch.PieceType.KING;
@@ -93,8 +124,8 @@ class MatchBoard extends StatelessWidget {
                     slides.isNotEmpty &&
                     (slides.keys.first == sq || slides.values.first == sq);
                 var bg = light
-                    ? const Color(0xffd5d7da)
-                    : const Color(0xff5a5d62);
+                    ? Color(palettes[boardStyle][0])
+                    : Color(palettes[boardStyle][1]);
                 Color? outline;
                 if (checked &&
                     piece?.type == ch.PieceType.KING &&
@@ -104,6 +135,10 @@ class MatchBoard extends StatelessWidget {
                 } else if (selected == sq) {
                   bg = const Color(0xff76632b);
                   outline = const Color(0xffd4af37);
+                } else if (sq == suggestion?.from) {
+                  bg = const Color(0xff0369a1);
+                } else if (sq == suggestion?.to) {
+                  bg = const Color(0xff047857);
                 } else if (legal && piece != null) {
                   bg = const Color(0xff6d282a);
                   outline = const Color(0xfff87171);
@@ -214,11 +249,76 @@ class MatchBoard extends StatelessWidget {
                     ),
                   ),
                 ),
+            if (suggestion != null)
+              IgnorePointer(
+                child: Semantics(
+                  label:
+                      'Suggested move from ${suggestion.from} to ${suggestion.to}',
+                  child: CustomPaint(
+                    painter: _HintPainter(
+                      position(suggestion.from),
+                      position(suggestion.to),
+                      size,
+                    ),
+                  ),
+                ),
+              ),
           ],
         );
       },
     );
   }
+}
+
+class _HintPainter extends CustomPainter {
+  final Offset start;
+  final Offset end;
+  final double side;
+  const _HintPainter(this.start, this.end, this.side);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const green = Color(0xff66ffac);
+    final border = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = side * .07;
+    for (final square in [start, end]) {
+      final rect = (square & Size.square(side)).deflate(side * .04);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, Radius.circular(side * .09)),
+        border..color = square == start ? const Color(0xff63d9ff) : green,
+      );
+    }
+    final delta = end - start;
+    final length = delta.distance / side;
+    canvas.save();
+    canvas.translate(start.dx + side / 2, start.dy + side / 2);
+    canvas.rotate(delta.direction);
+    canvas.scale(side);
+    final arrow = Path()
+      ..moveTo(.25, -.07)
+      ..lineTo(length - .46, -.07)
+      ..lineTo(length - .46, -.21)
+      ..lineTo(length - .12, 0)
+      ..lineTo(length - .46, .21)
+      ..lineTo(length - .46, .07)
+      ..lineTo(.25, .07)
+      ..close();
+    canvas.drawPath(arrow, Paint()..color = green);
+    canvas.drawPath(
+      arrow,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = .03
+        ..strokeJoin = StrokeJoin.round
+        ..color = const Color(0xff073829),
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_HintPainter old) =>
+      start != old.start || end != old.end || side != old.side;
 }
 
 class CaptureStrip extends StatelessWidget {

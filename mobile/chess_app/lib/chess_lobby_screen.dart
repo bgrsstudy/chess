@@ -1,3 +1,6 @@
+import 'dart:math';
+import 'package:flutter/services.dart';
+import 'club_style.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'ai.dart';
 import 'config.dart';
@@ -5,15 +8,17 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'chess_piece_3d.dart';
-import 'classic_chess_selection_screen.dart';
+import 'arena.dart';
 import 'leaderboard_screen.dart';
 import 'learn_ai_screen.dart';
 import 'profile_screen.dart';
 
 class ChessLobbyScreen extends StatefulWidget {
+  final http.Client? client;
   final String displayName;
   final String token;
   final bool isOwner;
+  final bool canUseAssistant;
   final Future<void> Function(
     String mode, {
     required AiLevel difficulty,
@@ -25,9 +30,11 @@ class ChessLobbyScreen extends StatefulWidget {
 
   const ChessLobbyScreen({
     super.key,
+    this.client,
     required this.displayName,
     required this.token,
     required this.isOwner,
+    this.canUseAssistant = false,
     required this.onPlay,
     required this.onLogout,
   });
@@ -37,12 +44,19 @@ class ChessLobbyScreen extends StatefulWidget {
 }
 
 class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
+  late final http.Client _client = widget.client ?? http.Client();
+  @override
+  void dispose() {
+    if (widget.client == null) _client.close();
+    super.dispose();
+  }
+
   int _gems = 0;
   int _coins = 0;
   int _stars = 1;
 
   bool _soundOn = true;
-  bool _board3d = true;
+  bool _board3d = false;
   bool _dailyClaimed = false;
   bool _loaded = false;
   bool _claiming = false;
@@ -61,7 +75,7 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
     if (!mounted) return;
     setState(() {
       _soundOn = prefs.getBool('board_sound') ?? true;
-      _board3d = prefs.getBool('board_tilt') ?? true;
+      _board3d = prefs.getBool('board_tilt') ?? false;
     });
   }
 
@@ -72,24 +86,60 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
 
   Future<void> _syncFromBackend() async {
     try {
-      final res = await http
+      final res = await _client
           .get(
             Uri.parse('$apiBase/api/profile'),
             headers: {'Authorization': 'Bearer ${widget.token}'},
           )
-          .timeout(const Duration(seconds: 15));
-      if (res.statusCode != 200) throw Exception();
-      final data = jsonDecode(res.body);
+          .timeout(const Duration(seconds: 30));
+      if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+      final data = jsonDecode(res.body) as Map;
       if (!mounted) return;
+      final previous = _stars;
+      final wasLoaded = _loaded;
       setState(() {
-        _name = data['displayName'];
-        _avatar = data['avatarKey'];
-        _coins = data['coins'];
-        _stars = data['stars'];
-        _gems = data['gems'];
+        _name = data['displayName']?.toString() ?? widget.displayName;
+        _avatar = data['avatarKey']?.toString();
+        _coins = (data['coins'] as num?)?.toInt() ?? 0;
+        _stars = (data['stars'] as num?)?.toInt() ?? 1;
+        _gems = (data['gems'] as num?)?.toInt() ?? 0;
         _dailyClaimed = data['dailyClaimed'] == true;
         _loaded = true;
       });
+      if (wasLoaded && _stars > previous) {
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: titleGold('Level Up!', size: 25),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    const Icon(Icons.star_rounded, size: 135, color: gold),
+                    Text(
+                      '$_stars',
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w900,
+                        fontSize: 32,
+                        color: ink,
+                      ),
+                    ),
+                  ],
+                ),
+                titleGold('Reward: ${(_stars - previous) * 5} gems'),
+              ],
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Continue'),
+              ),
+            ],
+          ),
+        );
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() => _loaded = false);
@@ -106,7 +156,7 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
     if (_claiming) return;
     setState(() => _claiming = true);
     try {
-      final response = await http
+      final response = await _client
           .post(
             Uri.parse('$apiBase/api/rewards/claim'),
             headers: {'Authorization': 'Bearer ${widget.token}'},
@@ -139,25 +189,19 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
       sound: _soundOn,
       tilted: _board3d,
     );
-    if (mounted) _syncFromBackend();
+    if (mounted) {
+      await _syncFromBackend();
+      if (mounted && _page != 0) await _loadClub();
+    }
   }
 
-  Future<void> _openClassicSelection() async {
-    final selected = await Navigator.of(context).push<ClassicCategory>(
+  Future<void> _openClassicSelection([int minutes = 5]) async {
+    final mode = await Navigator.of(context).push<String>(
       MaterialPageRoute(
-        builder: (_) => ClassicChessSelectionScreen(playerBalance: _coins),
+        builder: (_) => ArenaLobby(widget.token, initialMinutes: minutes),
       ),
     );
-    if (!mounted || selected == null) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'Searching ${selected.stateName} (${selected.formattedStake}) match...',
-        ),
-        duration: const Duration(seconds: 2),
-      ),
-    );
-    await _play('random');
+    if (mounted && mode != null) await _play(mode);
   }
 
   Future<void> _games() async {
@@ -344,194 +388,186 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
     );
   }
 
-  Widget _currencyPill({
-    required IconData icon,
-    required Color iconColor,
-    required String value,
-    required VoidCallback onAdd,
-  }) {
-    return Container(
-      width: 108,
-      padding: const EdgeInsets.fromLTRB(6, 3, 3, 3),
-      decoration: BoxDecoration(
-        color: const Color(0xFF0A1438).withValues(alpha: 0.9),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0x663B82F6), width: 1),
-      ),
-      child: Row(
-        children: [
-          Icon(icon, color: iconColor, size: 17),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.center,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontWeight: FontWeight.w800,
-                fontSize: 12,
-              ),
-            ),
-          ),
-          GestureDetector(
-            onTap: onAdd,
-            child: Container(
-              width: 20,
-              height: 20,
-              decoration: const BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: LinearGradient(
-                  colors: [Color(0xFF4ADE80), Color(0xFF16A34A)],
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                ),
-              ),
-              child: const Icon(Icons.add, color: Colors.white, size: 14),
-            ),
-          ),
-        ],
-      ),
-    );
+  int _page = 0, _tab = 0;
+  String _filter = '';
+  Map? _club;
+  String? _clubError;
+  bool _pending = false;
+  int _revision = 0;
+  final List<int> _styles = [0, 0];
+  static const _pages = ['Home', 'Friends', 'Equipment', 'Events', 'Shop'];
+  static const _icons = [
+    Icons.home_rounded,
+    Icons.people_alt_rounded,
+    Icons.shield_rounded,
+    Icons.emoji_events_rounded,
+    Icons.shopping_cart_rounded,
+  ];
+
+  void _go(int page, {int tab = 0}) {
+    if (_pending) return;
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    setState(() {
+      _page = page;
+      _tab = tab;
+      _filter = '';
+      _clubError = null;
+    });
+    if (page != 0) _loadClub();
   }
 
-  Widget _miniActionButton(
-    IconData icon,
-    String title,
-    String sub,
-    VoidCallback onTap,
-  ) {
-    return Expanded(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [Color(0xFF1E3A8A), Color(0xFF112052)],
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-            ),
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(
-              color: const Color(0xFF3B82F6).withValues(alpha: 0.7),
-            ),
-          ),
-          child: Column(
-            children: [
-              Icon(icon, color: const Color(0xFFFFB82E), size: 22),
-              const SizedBox(height: 4),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              Text(
-                sub,
-                style: const TextStyle(color: Colors.white70, fontSize: 9),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
+  Future<void> _loadClub() async {
+    final revision = ++_revision;
+    try {
+      final res = await _client
+          .get(
+            Uri.parse('$apiBase/api/club'),
+            headers: {'Authorization': 'Bearer ${widget.token}'},
+          )
+          .timeout(const Duration(seconds: 12));
+      if (res.statusCode != 200) throw Exception();
+      final data = jsonDecode(res.body) as Map;
+      final prefs = await SharedPreferences.getInstance();
+      if (!mounted || revision != _revision) return;
+      setState(() {
+        _club = data;
+        _clubError = null;
+        _loaded = true;
+        _coins = data['coins'];
+        _gems = data['gems'];
+        _stars = data['stars'];
+        for (var i = 0; i < 2; i++) {
+          final index = prefs.getInt('style_${data["id"]}_$i') ?? 0;
+          _styles[i] = index >= 0 && index < tiers.length && _owned(index)
+              ? index
+              : 0;
+        }
+      });
+    } catch (_) {
+      if (mounted && revision == _revision) {
+        setState(
+          () => _clubError =
+              'Club unavailable. Check your connection or update the game server.',
+        );
+      }
+    }
   }
 
-  Widget _modeBanner({
-    required String title,
-    required List<Color> colors,
-    required VoidCallback onTap,
-    required Widget trailing,
-  }) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(14),
-      onTap: onTap,
-      child: Container(
-        height: 76,
-        padding: const EdgeInsets.symmetric(horizontal: 20),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            colors: colors,
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-          ),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: const Color(0xFFFFDF8A), width: 2),
-          boxShadow: const [
-            BoxShadow(
-              color: Colors.black54,
-              blurRadius: 8,
-              offset: Offset(0, 4),
+  bool _owned(int index) =>
+      index == 0 ||
+      (_club?['owned'] as List? ?? []).contains('${tiers[index]}');
+  void _note(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _send(
+    String action, {
+    String? peer,
+    int tier = 0,
+    String? confirm,
+  }) async {
+    if (_pending) return;
+    if (confirm != null) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Confirm'),
+          content: Text(confirm),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Confirm'),
             ),
           ],
         ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 22,
-                  fontWeight: FontWeight.bold,
-                  shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
-                ),
-              ),
-            ),
-            trailing,
-          ],
-        ),
-      ),
-    );
+      );
+      if (!mounted || ok != true || _pending) return;
+    }
+    setState(() => _pending = true);
+    ++_revision;
+    final random = Random.secure();
+    final id = [8, 4, 4, 4, 12]
+        .map(
+          (n) => List.generate(
+            n,
+            (_) => random.nextInt(16).toRadixString(16),
+          ).join(),
+        )
+        .join('-');
+    try {
+      final res = await _client
+          .post(
+            Uri.parse('$apiBase/api/club'),
+            headers: {
+              'Authorization': 'Bearer ${widget.token}',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({
+              'action': action,
+              'tier': tier,
+              'request': id,
+              'peer': ?peer,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (!mounted) return;
+      final data = res.body.isEmpty ? {} : jsonDecode(res.body) as Map;
+      if (res.statusCode != 200) {
+        _note(data['error'] ?? 'Could not complete that action.');
+        return;
+      }
+      await _loadClub();
+      if (!mounted) return;
+      if (data['code'] != null) {
+        await _play(data['code']);
+      } else if (action == 'chest') {
+        _note(
+          '${chests[tier]} unlocked! Open Equipment to use your collection.',
+        );
+      } else if (action == 'exchange') {
+        _note('$tier gems added');
+      } else if (action == 'gift') {
+        _note('Gift sent');
+      } else if (action == 'request') {
+        _note('Friend request sent');
+      }
+    } catch (_) {
+      _note('Could not confirm. Refresh your balance before retrying.');
+      if (mounted) await _loadClub();
+    } finally {
+      if (mounted) setState(() => _pending = false);
+    }
   }
 
-  Widget _smallModeCard({
-    required String title,
-    required List<Color> colors,
-    required IconData icon,
-    required VoidCallback onTap,
-  }) {
+  Widget _balance(bool gem, int count) {
     return Expanded(
       child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: onTap,
+        onTap: () => _go(gem ? 4 : 3),
         child: Container(
-          height: 68,
-          padding: const EdgeInsets.symmetric(horizontal: 14),
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: colors,
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-            ),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: Colors.white38, width: 1.5),
-            boxShadow: const [
-              BoxShadow(
-                color: Colors.black45,
-                blurRadius: 6,
-                offset: Offset(0, 3),
-              ),
-            ],
-          ),
+          height: 37,
+          padding: const EdgeInsets.symmetric(horizontal: 5),
+          decoration: enamel(ink, radius: 22),
           child: Row(
             children: [
+              Icon(
+                gem ? Icons.diamond_rounded : Icons.monetization_on,
+                color: gem ? const Color(0xff58dfff) : gold,
+                size: 20,
+              ),
               Expanded(
-                child: Text(
-                  title,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 15,
-                    fontWeight: FontWeight.bold,
-                  ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: titleGold(_loaded ? '$count' : '—', size: 14),
                 ),
               ),
-              Icon(icon, color: Colors.white, size: 28),
+              const Icon(Icons.add_circle, color: Color(0xff99e747), size: 17),
             ],
           ),
         ),
@@ -539,389 +575,718 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            colors: [Color(0xFF14296B), Color(0xFF0B1437), Color(0xFF060B21)],
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-          ),
-        ),
-        child: SafeArea(
-          child: Column(
-            children: [
-              // Top bar matching Chess Master design
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 10,
-                ),
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Color(0xFF102057), Color(0xFF0A1438)],
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                  ),
-                  border: Border(
-                    bottom: BorderSide(color: Color(0x663B82F6), width: 1.2),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    // Profile pill card
-                    Expanded(
-                      child: GestureDetector(
-                        onTap: _profile,
-                        child: Container(
-                          padding: const EdgeInsets.fromLTRB(4, 4, 10, 4),
-                          decoration: BoxDecoration(
-                            color: const Color(
-                              0xFF0B163C,
-                            ).withValues(alpha: 0.85),
-                            borderRadius: BorderRadius.circular(36),
-                            border: Border.all(
-                              color: const Color(0x883B82F6),
-                              width: 1.2,
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.all(2.2),
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  gradient: const LinearGradient(
-                                    colors: [Colors.white, Color(0xFF60A5FA)],
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: const Color(
-                                        0xFF3B82F6,
-                                      ).withValues(alpha: 0.55),
-                                      blurRadius: 8,
-                                    ),
-                                  ],
-                                ),
-                                child: CircleAvatar(
-                                  radius: 21,
-                                  backgroundColor: const Color(0xFF2563EB),
-                                  child:
-                                      RegExp(
-                                        r'^[wb][kqnbr]$',
-                                      ).hasMatch(_avatar ?? '')
-                                      ? ChessPiece3D(
-                                          isWhite: _avatar![0] == 'w',
-                                          type: _avatar![1],
-                                        )
-                                      : Text(
-                                          _name.isNotEmpty
-                                              ? _name[0].toUpperCase()
-                                              : 'P',
-                                          style: const TextStyle(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.w900,
-                                            fontSize: 18,
-                                          ),
-                                        ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Text(
-                                      _name,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 14,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 1),
-                                    Row(
-                                      children: [
-                                        const Icon(
-                                          Icons.workspace_premium,
-                                          size: 13,
-                                          color: Color(0xFFFFB82E),
-                                        ),
-                                        const SizedBox(width: 3),
-                                        Text(
-                                          'Level $_stars',
-                                          style: const TextStyle(
-                                            color: Color(0xFFE2E8F0),
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 4),
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(6),
-                                      child: Container(
-                                        height: 6,
-                                        width: double.infinity,
-                                        color: const Color(0xFF172554),
-                                        child: FractionallySizedBox(
-                                          alignment: Alignment.centerLeft,
-                                          widthFactor:
-                                              (_stars.clamp(1, 5)) / 5.0,
-                                          child: Container(
-                                            decoration: const BoxDecoration(
-                                              gradient: LinearGradient(
-                                                colors: [
-                                                  Color(0xFFFFD56B),
-                                                  Color(0xFFF59E0B),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    // Stacked Coins & Gems pills
-                    Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        _currencyPill(
-                          icon: Icons.monetization_on,
-                          iconColor: const Color(0xFFFFC12E),
-                          value: _loaded ? '$_coins' : '--',
-                          onAdd: _claimDailyReward,
-                        ),
-                        const SizedBox(height: 5),
-                        _currencyPill(
-                          icon: Icons.diamond,
-                          iconColor: const Color(0xFF38BDF8),
-                          value: _loaded ? '$_gems' : '--',
-                          onAdd: _claimDailyReward,
-                        ),
-                      ],
-                    ),
-                    const SizedBox(width: 8),
-                    // Circular Settings button
-                    GestureDetector(
-                      onTap: _openSettings,
-                      child: Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: const Color(0xFF102057),
-                          border: Border.all(
-                            color: const Color(0x883B82F6),
-                            width: 1.4,
-                          ),
-                        ),
-                        child: const Icon(
-                          Icons.settings,
-                          color: Colors.white,
-                          size: 22,
-                        ),
-                      ),
-                    ),
-                  ],
+  Widget _header() => Wood(
+    bar: true,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(8, 12, 8, 12),
+      child: Row(
+        children: [
+          if (_page == 0) ...[
+            IconButton(
+              tooltip: 'Profile',
+              onPressed: _profile,
+              icon: Badge(
+                label: Text('$_stars'),
+                backgroundColor: gold,
+                textColor: ink,
+                child: CircleAvatar(
+                  radius: 17,
+                  backgroundColor: ink,
+                  child: RegExp(r'^[wb][kqnbrp]$').hasMatch(_avatar ?? '')
+                      ? ChessPiece3D(
+                          isWhite: _avatar![0] == 'w',
+                          type: _avatar![1],
+                        )
+                      : titleGold(_name.isEmpty ? 'P' : _name.characters.first),
                 ),
               ),
+            ),
+            IconButton(
+              tooltip: 'Settings',
+              onPressed: _openSettings,
+              icon: const Icon(Icons.settings_rounded),
+            ),
+            IconButton(
+              tooltip: 'Inbox',
+              onPressed: () => _go(1, tab: 2),
+              icon: const Icon(Icons.mail_rounded),
+            ),
+          ] else
+            SizedBox(
+              width: MediaQuery.sizeOf(context).width * .33,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FittedBox(child: titleGold(_pages[_page], size: 22)),
+              ),
+            ),
+          _balance(true, _gems),
+          const SizedBox(width: 5),
+          _balance(false, _coins),
+        ],
+      ),
+    ),
+  );
 
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.all(14),
+  Widget _nav() => Wood(
+    bar: true,
+    child: Row(
+      children: [
+        for (int i = 0; i < _pages.length; i++)
+          Expanded(
+            child: Semantics(
+              selected: _page == i,
+              button: true,
+              child: InkWell(
+                onTap: () => _go(i),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 170),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 2,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: i == _page ? const Color(0x44ffcf80) : null,
+                    border: Border(
+                      top: BorderSide(
+                        width: 3,
+                        color: i == _page ? gold : Colors.transparent,
+                      ),
+                    ),
+                  ),
                   child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Image.asset(
-                        'assets/chess_academy_logo.png',
-                        height: 150,
-                        fit: BoxFit.contain,
-                      ),
-                      const SizedBox(height: 22),
-                      _modeBanner(
-                        title: 'Classic Chess',
-                        colors: const [Color(0xFF22C55E), Color(0xFF15803D)],
-                        onTap: _openClassicSelection,
-                        trailing: const SizedBox(
-                          width: 96,
-                          height: 58,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              SizedBox(
-                                width: 30,
-                                height: 44,
-                                child: ChessPiece3D(isWhite: false, type: 'b'),
-                              ),
-                              SizedBox(
-                                width: 38,
-                                height: 56,
-                                child: ChessPiece3D(isWhite: true, type: 'k'),
-                              ),
-                              SizedBox(
-                                width: 28,
-                                height: 42,
-                                child: ChessPiece3D(isWhite: false, type: 'r'),
-                              ),
-                            ],
-                          ),
+                      Badge(
+                        isLabelVisible: i == 3 && _loaded && !_dailyClaimed,
+                        child: Icon(
+                          _icons[i],
+                          size: 30,
+                          color: i == _page
+                              ? const Color(0xffffed98)
+                              : const Color(0xffffad4e),
+                          shadows: const [
+                            Shadow(
+                              color: Colors.black54,
+                              blurRadius: 5,
+                              offset: Offset(0, 3),
+                            ),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      _modeBanner(
-                        title: 'Quick Chess',
-                        colors: const [Color(0xFF3B82F6), Color(0xFF1D4ED8)],
-                        onTap: () => _play('random'),
-                        trailing: const SizedBox(
-                          width: 72,
-                          height: 54,
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.end,
-                            children: [
-                              SizedBox(
-                                width: 28,
-                                height: 40,
-                                child: ChessPiece3D(isWhite: true, type: 'p'),
-                              ),
-                              SizedBox(
-                                width: 40,
-                                height: 52,
-                                child: ChessPiece3D(isWhite: false, type: 'n'),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Row(
-                        children: [
-                          _smallModeCard(
-                            title: 'Vs AI',
-                            colors: const [
-                              Color(0xFF8B5CF6),
-                              Color(0xFF5B21B6),
-                            ],
-                            icon: Icons.computer,
-                            onTap: _chooseAi,
-                          ),
-                          const SizedBox(width: 10),
-                          _smallModeCard(
-                            title: 'Play\nFriend',
-                            colors: const [
-                              Color(0xFFF59E0B),
-                              Color(0xFFB45309),
-                            ],
-                            icon: Icons.group,
-                            onTap: _friendRoom,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      _modeBanner(
-                        title: 'Learn from AI',
-                        colors: const [Color(0xFF06B6D4), Color(0xFF0E7490)],
-                        onTap: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => const LearnAiScreen(),
-                          ),
-                        ),
-                        trailing: const Icon(
-                          Icons.school,
-                          color: Colors.white,
-                          size: 38,
-                        ),
-                      ),
-                      const SizedBox(height: 20),
-                      Row(
-                        children: [
-                          _miniActionButton(
-                            Icons.monetization_on,
-                            'Daily bonus',
-                            _claiming
-                                ? 'Checking...'
-                                : _dailyClaimed
-                                ? 'Collected'
-                                : '200 coins',
-                            _claimDailyReward,
-                          ),
-                          const SizedBox(width: 8),
-                          _miniActionButton(
-                            Icons.history,
-                            'My games',
-                            'Resume',
-                            _games,
-                          ),
-                          const SizedBox(width: 8),
-                          _miniActionButton(
-                            Icons.emoji_events,
-                            'Rankings',
-                            'Top players',
-                            _leaders,
-                          ),
-                        ],
-                      ),
+                      const SizedBox(height: 6),
+                      FittedBox(child: titleGold(_pages[i], size: 13)),
                     ],
                   ),
                 ),
               ),
+            ),
+          ),
+      ],
+    ),
+  );
 
-              Container(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                decoration: const BoxDecoration(
-                  color: Color(0xFF0D1940),
-                  border: Border(
-                    top: BorderSide(color: Color(0xFF3B82F6), width: 1.5),
+  Widget _panel(Widget child, {Color color = ink}) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(14),
+    margin: const EdgeInsets.only(bottom: 12),
+    decoration: enamel(color),
+    child: child,
+  );
+  Widget _ribbon(String title) => Container(
+    margin: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+    padding: const EdgeInsets.all(10),
+    decoration: enamel(const Color(0xffce650e), radius: 9),
+    child: titleGold(title, size: 21),
+  );
+  Widget _pair(Widget a, Widget b) => Row(
+    children: [
+      Expanded(child: a),
+      const SizedBox(width: 10),
+      Expanded(child: b),
+    ],
+  );
+  Widget _tabs(List<String> names) => Row(
+    children: [
+      for (int i = 0; i < names.length; i++)
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.all(3),
+            child: plaque(
+              names[i],
+              () => setState(() => _tab = i),
+              color: _tab == i ? maple : ink,
+              size: 14,
+            ),
+          ),
+        ),
+    ],
+  );
+
+  List<Widget> _home() => [
+    Row(
+      children: [
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: titleGold(_name, size: 21, lines: 1),
+          ),
+        ),
+        TextButton.icon(
+          onPressed: () => _go(3),
+          icon: const Icon(Icons.star_rounded, color: gold),
+          label: Text('Level $_stars'),
+        ),
+      ],
+    ),
+    InkWell(
+      onTap: () => _go(3),
+      child: _panel(
+        Row(
+          children: [
+            const Icon(Icons.workspace_premium, size: 35, color: gold),
+            const SizedBox(width: 10),
+            Expanded(child: titleGold('CHESS PASS', color: gold, size: 19)),
+            titleGold(_dailyClaimed ? 'Claimed' : 'Daily gift', size: 13),
+            const Icon(Icons.chevron_right),
+          ],
+        ),
+        color: const Color(0xff58358a),
+      ),
+    ),
+    InkWell(
+      onTap: _openClassicSelection,
+      child: _panel(
+        Column(
+          children: [
+            const SizedBox(height: 4),
+            const ArenaCrest(knights: true, height: 150),
+            const SizedBox(height: 14),
+            titleGold('Classic Chess', size: 29),
+            const SizedBox(height: 6),
+            const Text('Live arenas  •  1 to 30 min'),
+            const SizedBox(height: 15),
+            plaque(
+              'Choose arena',
+              _openClassicSelection,
+              icon: Icons.public,
+              size: 18,
+            ),
+          ],
+        ),
+        color: const Color(0xffa84918),
+      ),
+    ),
+    _pair(
+      plaque('Vs AI', _chooseAi, icon: Icons.memory, color: sky),
+      plaque(
+        'Play Friend',
+        _friendRoom,
+        icon: Icons.people_alt,
+        color: const Color(0xff964ba3),
+      ),
+    ),
+    const SizedBox(height: 12),
+    _pair(
+      plaque('Practice', () => _play('local'), color: ink),
+      plaque('Quick Chess', () => _openClassicSelection(1), color: ink),
+    ),
+    const SizedBox(height: 12),
+    _pair(
+      plaque('My games', _games, color: ink),
+      plaque('Rankings', _leaders, color: ink),
+    ),
+    if (widget.canUseAssistant) ...[
+      const SizedBox(height: 12),
+      plaque(
+        'Learn from AI',
+        () => Navigator.push(
+          context,
+          MaterialPageRoute(builder: (_) => LearnAiScreen(token: widget.token)),
+        ),
+        color: sky,
+      ),
+    ],
+  ];
+
+  Widget _grid(int count, Widget Function(int) item) => LayoutBuilder(
+    builder: (context, c) {
+      final width = c.maxWidth;
+      final cols =
+          width < 290 || MediaQuery.textScalerOf(context).scale(14) > 19
+          ? 2
+          : 3;
+      return Wrap(
+        spacing: 8,
+        runSpacing: 12,
+        children: [
+          for (int i = 0; i < count; i++)
+            SizedBox(width: (width - 8 * (cols - 1)) / cols, child: item(i)),
+        ],
+      );
+    },
+  );
+
+  Widget _card(
+    String label,
+    Widget art,
+    Widget footer, {
+    Color color = maple,
+    bool selected = false,
+    String? note,
+  }) => Container(
+    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 5),
+    decoration: enamel(color, active: selected, radius: 12),
+    child: Column(
+      children: [
+        SizedBox(
+          height: 32,
+          child: Center(
+            child: FittedBox(child: titleGold(label, size: 15, color: gold)),
+          ),
+        ),
+        if (note != null) FittedBox(child: titleGold(note, size: 11)),
+        const SizedBox(height: 6),
+        AspectRatio(aspectRatio: 1.15, child: art),
+        const SizedBox(height: 10),
+        footer,
+      ],
+    ),
+  );
+
+  List<Widget> _equipment() => [
+    _tabs(['Pieces', 'Boards']),
+    const SizedBox(height: 14),
+    _grid(boards.length, (i) {
+      final active = _styles[_tab] == i;
+      final unlocked = _owned(i);
+      return _card(
+        (_tab == 0 ? pieces : boards)[i],
+        _tab == 0
+            ? knightPair(i)
+            : Padding(
+                padding: const EdgeInsets.all(7),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.all(color: gold, width: 2),
+                  ),
+                  child: Column(
+                    children: [
+                      for (int row = 0; row < 2; row++)
+                        Expanded(
+                          child: Row(
+                            children: [
+                              for (int col = 0; col < 2; col++)
+                                Expanded(
+                                  child: ColoredBox(
+                                    color: Color(palettes[i][(row + col) % 2]),
+                                    child: const SizedBox.expand(),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceAround,
-                  children: [
-                    _navItem(_friendRoom, Icons.people, 'Friends'),
-                    _navItem(_games, Icons.history, 'Games'),
-                    _navItem(_leaders, Icons.emoji_events, 'Rankings'),
-                    _navItem(_profile, Icons.person, 'Profile'),
-                  ],
+              ),
+        plaque(
+          active
+              ? 'Using'
+              : unlocked
+              ? 'Equip'
+              : chests[tiers[i]],
+          active
+              ? null
+              : () {
+                  if (!unlocked) {
+                    _go(4);
+                    return;
+                  }
+                  final key = 'style_${_club!["id"]}_$_tab';
+                  setState(() => _styles[_tab] = i);
+                  SharedPreferences.getInstance().then(
+                    (prefs) => prefs.setInt(key, i),
+                  );
+                },
+          icon: unlocked ? null : Icons.lock,
+          size: 12,
+          color: unlocked ? moss : ink,
+        ),
+        selected: active,
+        note: tiers[i] == 2
+            ? 'EPIC'
+            : tiers[i] == 1
+            ? 'RARE'
+            : 'STANDARD',
+        color: tiers[i] == 2
+            ? const Color(0xff992844)
+            : tiers[i] == 1
+            ? const Color(0xff985311)
+            : maple,
+      );
+    }),
+  ];
+
+  List<Widget> _shop() => [
+    _ribbon('Premium Chests'),
+    _grid(3, (i) {
+      final price = _club!['prices'][i] as int;
+      final owned = (_club!['owned'] as List).contains('$i');
+      final contents = [
+        for (int j = 0; j < tiers.length; j++)
+          if (tiers[j] == i) '${pieces[j]} + ${boards[j]}',
+      ].join('\n');
+      return _card(
+        '${chests[i]} Chest',
+        InkWell(
+          onTap: () => showDialog(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text(chests[i]),
+              content: Text(contents),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: const Text('OK'),
+                ),
+              ],
+            ),
+          ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CustomPaint(painter: Treasure(i)),
+              const Align(
+                alignment: Alignment.topRight,
+                child: Icon(Icons.info, color: Colors.white, size: 19),
+              ),
+            ],
+          ),
+        ),
+        plaque(
+          owned ? 'Owned' : '$price',
+          owned
+              ? null
+              : () => _send(
+                  'chest',
+                  tier: i,
+                  confirm:
+                      'Spend $price gems to permanently unlock these piece and board sets?\n\n$contents',
+                ),
+          icon: owned ? null : Icons.diamond,
+          size: 14,
+        ),
+      );
+    }),
+    _ribbon('Gems'),
+    titleGold('Exchange earned coins for gems', size: 15),
+    const SizedBox(height: 12),
+    _grid((_club!['packs'] as List).length, (i) {
+      final gems = _club!['packs'][i] as int;
+      final cost = gems * (_club!['coinsPerGem'] as int);
+      return _card(
+        '$gems Gems',
+        CustomPaint(painter: Treasure(-i - 1)),
+        plaque(
+          '$cost',
+          () => _send(
+            'exchange',
+            tier: gems,
+            confirm: 'Exchange $cost coins for $gems gems?',
+          ),
+          icon: Icons.monetization_on,
+          size: 14,
+        ),
+      );
+    }),
+  ];
+  Future<void> _addFriend() async {
+    String code = '';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Add a friend'),
+        content: TextField(
+          autofocus: true,
+          maxLength: 36,
+          onChanged: (v) => code = v.trim(),
+          decoration: const InputDecoration(labelText: 'Player code'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Send request'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || ok != true) return;
+    if (!RegExp(
+      r'^[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}$',
+    ).hasMatch(code)) {
+      _note('Paste the full player code.');
+      return;
+    }
+    await _send('request', peer: code);
+  }
+
+  List<Widget> _friends() {
+    final contacts = (_club!['contacts'] as List).where((v) {
+      final status = v['status'] as String;
+      return (_tab == 2
+              ? status == 'pending' || status.contains(':')
+              : status != 'pending') &&
+          (v['name'] as String).toLowerCase().contains(_filter.toLowerCase());
+    }).toList();
+    return [
+      _tabs(['Challenge', 'Gifts', 'Inbox']),
+      const SizedBox(height: 14),
+      if (_tab == 0) ...[
+        _panel(
+          Column(
+            children: [
+              titleGold('Invite your friends!'),
+              const SizedBox(height: 12),
+              _pair(
+                plaque(
+                  'Copy my code',
+                  () async {
+                    await Clipboard.setData(ClipboardData(text: _club!['id']));
+                    _note('Player code copied');
+                  },
+                  color: sky,
+                  size: 13,
+                ),
+                plaque('Add friend', _addFriend, color: maple, size: 13),
+              ),
+              TextButton(
+                onPressed: _friendRoom,
+                child: const Text('Create or join a room'),
+              ),
+              TextField(
+                onChanged: (v) => setState(() => _filter = v.trim()),
+                decoration: const InputDecoration(
+                  hintText: 'Search friends',
+                  prefixIcon: Icon(Icons.search),
                 ),
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _navItem(VoidCallback action, IconData icon, String label) {
-    return InkWell(
-      onTap: action,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: Colors.white70, size: 24),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: TextStyle(
-              color: Colors.white70,
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
+      ],
+      if (_tab == 1) ...[
+        const Text('Send 10 of your coins to one friend per UTC day.'),
+        const SizedBox(height: 12),
+      ],
+      for (final v in contacts)
+        _panel(
+          Builder(
+            builder: (_) {
+              final status = v['status'] as String;
+              final peer = v['peer'] as String;
+              final name = v['name'] as String;
+              return Column(
+                children: [
+                  Row(
+                    children: [
+                      const CircleAvatar(
+                        backgroundColor: maple,
+                        child: Icon(Icons.person, color: gold),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(child: titleGold(name, lines: 1)),
+                      IconButton(
+                        tooltip: 'Remove',
+                        onPressed: () => _send(
+                          'remove',
+                          peer: peer,
+                          confirm: 'Remove $name from your list?',
+                        ),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  if (status == 'pending')
+                    plaque('Accept request', () => _send('accept', peer: peer))
+                  else if (status == 'sent')
+                    const Text('Request sent')
+                  else if (_tab == 1)
+                    plaque(
+                      'Send gift',
+                      () => _send(
+                        'gift',
+                        peer: peer,
+                        confirm: 'Send 10 coins to $name?',
+                      ),
+                    )
+                  else if (status.contains(':'))
+                    _pair(
+                      plaque('Join game', () => _play(status.split(':').last)),
+                      plaque(
+                        'Clear invite',
+                        () => _send('close', peer: peer),
+                        color: maple,
+                      ),
+                    )
+                  else
+                    plaque(
+                      'Challenge',
+                      () => _send('challenge', peer: peer),
+                      color: sky,
+                    ),
+                ],
+              );
+            },
+          ),
+        ),
+      if (_tab == 2)
+        for (final gift in _club!['inbox'])
+          _panel(
+            ListTile(
+              leading: const Icon(Icons.card_giftcard, color: gold),
+              title: Text('${gift["detail"]} sent you ${gift["delta"]} coins'),
+              subtitle: Text(gift['at'].toString().split('T').first),
             ),
           ),
+      if (contacts.isEmpty && (_tab != 2 || (_club!['inbox'] as List).isEmpty))
+        _panel(
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 48),
+            child: titleGold(
+              _tab == 2
+                  ? 'Your inbox is empty'
+                  : _filter.isNotEmpty
+                  ? 'No matching friends'
+                  : 'Add a friend to get started.',
+            ),
+          ),
+        ),
+      TextButton.icon(
+        onPressed: _loadClub,
+        icon: const Icon(Icons.refresh),
+        label: const Text('Refresh'),
+      ),
+    ];
+  }
+
+  List<Widget> _events() => [
+    _ribbon('Chess Pass'),
+    _panel(
+      Column(
+        children: [
+          const Icon(Icons.stars_rounded, size: 72, color: gold),
+          titleGold('Level $_stars', size: 24),
+          const SizedBox(height: 12),
+          if (_club != null) ...[
+            LinearProgressIndicator(
+              value: (_club!['wins'] % 3) / 3,
+              minHeight: 10,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            const SizedBox(height: 10),
+            Text('${_club!["wins"] % 3} / 3 wins  •  Reward 5 gems'),
+          ],
+          const SizedBox(height: 12),
+          const Text(
+            'Win three arena games to level up. Each game must last at least 10 half-moves.',
+            textAlign: TextAlign.center,
+          ),
+          const SizedBox(height: 16),
+          plaque('Play arena', _openClassicSelection),
         ],
+      ),
+      color: const Color(0xff623681),
+    ),
+    _panel(
+      Column(
+        children: [
+          titleGold('Daily bonus', size: 21),
+          const SizedBox(height: 10),
+          plaque(
+            _dailyClaimed
+                ? 'Collected'
+                : _claiming
+                ? 'Checking…'
+                : 'Claim 200 coins',
+            _dailyClaimed || _claiming ? null : _claimDailyReward,
+            icon: Icons.monetization_on,
+          ),
+        ],
+      ),
+    ),
+    plaque('Rankings', _leaders, icon: Icons.emoji_events, color: maple),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final body = switch (_page) {
+      0 => _home(),
+      3 => _events(),
+      _ when _club == null => <Widget>[],
+      1 => _friends(),
+      2 => _equipment(),
+      _ => _shop(),
+    };
+    return PopScope<Object?>(
+      canPop: _page == 0,
+      onPopInvokedWithResult: (popped, result) {
+        if (!popped) _go(0);
+      },
+      child: Scaffold(
+        bottomNavigationBar: SafeArea(top: false, child: _nav()),
+        body: Wood(
+          child: SafeArea(
+            child: Column(
+              children: [
+                _header(),
+                if (_pending ||
+                    (_page != 0 && _club == null && _clubError == null))
+                  const LinearProgressIndicator(),
+                Expanded(
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 620),
+                      child: RefreshIndicator(
+                        onRefresh: () async {
+                          await _syncFromBackend();
+                          if (mounted && _page != 0) await _loadClub();
+                        },
+                        child: AbsorbPointer(
+                          absorbing: _pending,
+                          child: ListView(
+                            key: ValueKey('$_page/$_tab'),
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding: const EdgeInsets.fromLTRB(12, 10, 12, 24),
+                            children: [
+                              if (_page != 0 && _clubError != null)
+                                _panel(
+                                  Column(
+                                    children: [
+                                      Text(_clubError!),
+                                      TextButton(
+                                        onPressed: _loadClub,
+                                        child: const Text('Retry'),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ...body,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

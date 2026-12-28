@@ -16,6 +16,7 @@ export interface AuthUser {
   displayName: string;
   role: UserRole;
   isEmailVerified: boolean;
+  canUseAssistant?: boolean;
 }
 
 export interface AuthResponse {

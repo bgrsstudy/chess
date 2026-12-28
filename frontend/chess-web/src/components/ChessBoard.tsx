@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { UNSAFE_DataRouterContext, useBlocker } from 'react-router-dom';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Chess, type Square } from 'chess.js';
 import { ChessPiece3D } from './ChessPiece3D';
 
@@ -15,9 +16,11 @@ interface ChessBoardProps {
   externalFen?: string | null;
   moveDurationMs?: number;
   onlineHistory?: string;
+  onlineStatus?: string;
   onSubmit?: (san: string) => void;
   onPracticeEnd?: (moves: string[]) => void;
   onFenChange?: (fen: string) => void;
+  onPositionChange?: (fen: string) => void;
   showAutoControls?: boolean;
   difficulty?: 'easy' | 'medium' | 'hard' | 'insane' | 'unbeatable';
   playVsAi?: boolean;
@@ -61,10 +64,15 @@ function saveGame(roomId: string, game: Chess): void {
   }
 }
 
-function playMoveSound(color: 'w' | 'b', isCapture: boolean) {
+function playMoveSound(color: 'w' | 'b', isCapture: boolean, isMate: boolean) {
   try {
+    if (isMate || isCapture) {
+      const effect = new Audio(isMate ? '/sounds/checkmate.wav' : '/sounds/capture.wav');
+      effect.play().catch(() => {});
+      return;
+    }
     const audio = new Audio('/sounds/move.mp3');
-    audio.volume = isCapture ? 1.0 : 0.85;
+    audio.volume = 0.85;
     audio.preservesPitch = false;
     audio.playbackRate = color === 'w' ? 1.45 : 0.72;
     audio.play().catch(() => {
@@ -97,10 +105,30 @@ function playMoveSound(color: 'w' | 'b', isCapture: boolean) {
   }
 }
 
+function GameNavigationGuard({ prompt }: { prompt: (open: boolean) => void }) {
+  const blocker = useBlocker(true);
+  useEffect(() => {
+    if (blocker.state === 'blocked') {
+      blocker.reset();
+      prompt(true);
+    }
+  }, [blocker, prompt]);
+
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, []);
+  return null;
+}
+
 export function ChessBoard({
   roomId = 'demo-room',
   externalFen = null,
-  onPracticeEnd, onFenChange, onlineHistory, onSubmit,
+  onPracticeEnd, onFenChange, onPositionChange, onlineHistory, onlineStatus, onSubmit,
   moveDurationMs = 1000,
   showAutoControls = false,
   difficulty = 'medium',
@@ -177,8 +205,10 @@ export function ChessBoard({
         if (externalFen) next.load(externalFen);
       }
       const last = next.history({ verbose: true }).at(-1);
-      if (next.fen() !== gameRef.current.fen() && last && soundEnabled)
-        playMoveSound(last.color, Boolean(last.captured));
+      if (next.fen() !== gameRef.current.fen() && last && soundEnabled) {
+        playMoveSound(last.color, Boolean(last.captured), next.isCheckmate());
+        if (last.captured || next.isCheck()) navigator.vibrate?.(35);
+      }
       gameRef.current = next;
       setFen(next.fen());
       setLastMove(last ? { from: last.from, to: last.to } : null);
@@ -196,7 +226,7 @@ export function ChessBoard({
         next = cloneGame(current);
         next.move(move.san);
         if (soundEnabled) {
-          playMoveSound(move.color, Boolean(move.captured));
+          playMoveSound(move.color, Boolean(move.captured), next.isCheckmate());
         }
       } else {
         const undone = cloneGame(current);
@@ -217,6 +247,8 @@ export function ChessBoard({
     void fen;
     return cloneGame(gameRef.current);
   }, [fen]);
+  // Include restored positions and replay steps, not just moves made here.
+  useEffect(() => { onPositionChange?.(fen); }, [fen, onPositionChange]);
   const board = game.board();
 
   const moveLog = game.history({ verbose: true });
@@ -243,7 +275,9 @@ export function ChessBoard({
   }, [game, selected]);
 
   const turn = game.turn();
-  const isOver = game.isGameOver() || resignedBy !== null || drawAgreed;
+  const router = useContext(UNSAFE_DataRouterContext);
+  const onlineEnded = !!onSubmit && !!onlineStatus && !['Waiting', 'Ready', 'InProgress'].includes(onlineStatus);
+  const isOver = onlineEnded || game.isGameOver() || resignedBy !== null || drawAgreed;
 
   const checkedKingSquare = useMemo(() => {
     if (!game.isCheck()) return null;
@@ -273,7 +307,7 @@ export function ChessBoard({
       setSelected(null);
       return true;
     }
-    if (soundEnabled) playMoveSound(move.color, Boolean(move.captured));
+    if (soundEnabled) playMoveSound(move.color, Boolean(move.captured), next.isCheckmate());
     if (move.captured) {
       const symbol = PIECE_UNICODE[`${move.color === 'w' ? 'b' : 'w'}${move.captured}`];
       setCapturePopup(`Captured ${symbol}!`);
@@ -421,7 +455,8 @@ export function ChessBoard({
   else if (game.isDraw()) drawReason = 'Fifty-move rule / Draw';
 
   let statusText = turn === 'w' ? `${whiteName} (White) — Your turn` : `${blackName} (Black) — Opponent, it is your turn!`;
-  if (resignedBy) statusText = `${winnerLabel} wins by resignation!`;
+  if (onlineEnded) statusText = onlineStatus!;
+  else if (resignedBy) statusText = `${winnerLabel} wins by resignation!`;
   else if (game.isCheckmate()) statusText = `Checkmate — ${winnerLabel} wins!`;
   else if (drawReason) statusText = `Draw — ${drawReason}`;
   else if (game.isCheck()) statusText = `${turn === 'w' ? whiteName : blackName} is in CHECK`;
@@ -459,6 +494,22 @@ export function ChessBoard({
 
   const renderRanks = flipped ? [...RANKS].reverse() : [...RANKS];
   const renderFiles = flipped ? [...FILES].reverse() : [...FILES];
+  const hint = useMemo(() => {
+    const uci = suggestedMove?.trim().toLowerCase();
+    if (!uci || !/^[a-h][1-8][a-h][1-8][qrbn]?$/.test(uci)) return null;
+    const move = game.moves({ verbose: true }).find(m => m.from + m.to + (m.promotion ?? '') === uci);
+    if (!move) return null;
+    const center = (sq: Square) => {
+      const file = sq.charCodeAt(0) - 97;
+      const rank = Number(sq[1]) - 1;
+      return [(flipped ? 7 - file : file) * 100 + 50, (flipped ? rank : 7 - rank) * 100 + 50];
+    };
+    const [x, y] = center(move.from);
+    const [tx, ty] = center(move.to);
+    const distance = Math.hypot(tx - x, ty - y);
+    const angle = Math.atan2(ty - y, tx - x) * 180 / Math.PI;
+    return { move, x, y, tx, ty, distance, angle };
+  }, [game, flipped, suggestedMove]);
 
   return (
     <div
@@ -488,7 +539,7 @@ export function ChessBoard({
           <button
             type="button"
             onClick={() => setConfirmResign(true)}
-            disabled={isOver}
+            disabled={isOver || (!!onSubmit && onlineStatus !== 'InProgress')}
             className="rounded border border-red-500/60 px-2 py-1.5 text-[11px] font-medium text-red-300 hover:bg-red-900/30 disabled:opacity-40 sm:px-3 sm:py-1 sm:text-xs"
           >
             Resign
@@ -510,7 +561,7 @@ export function ChessBoard({
           <button
             type="button"
             onClick={handleUndo}
-            disabled={!!onSubmit || history.length === 0}
+            disabled={!!onSubmit || !!resignedBy || history.length === 0}
             className="rounded border border-[#D4AF37]/50 px-2 py-1.5 text-[11px] font-medium text-[#D4AF37] hover:bg-[#D4AF37]/10 disabled:opacity-40 sm:px-3 sm:py-1 sm:text-xs"
           >
             Undo
@@ -599,10 +650,13 @@ export function ChessBoard({
         </div>
       )}
 
-      {confirmResign && (
+      {router && !isOver && (onSubmit ? onlineStatus === 'InProgress' : playVsAi || history.length > 0) && (
+        <GameNavigationGuard prompt={setConfirmResign} />
+      )}
+      {confirmResign && !isOver && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
           <div className="w-full max-w-xs rounded-xl border-2 border-red-500/70 bg-[#181818] p-6 text-center shadow-2xl">
-            <h3 className="text-lg font-bold text-red-300">Resign Game?</h3>
+            <h3 className="text-lg font-bold text-red-300">Do you want to resign?</h3>
             <p className="mt-2 text-xs text-[#A8A8A0]">
               This will end the match and award the win to your opponent.
             </p>
@@ -612,18 +666,21 @@ export function ChessBoard({
                 onClick={() => setConfirmResign(false)}
                 className="rounded border border-[#3A3A3A] px-4 py-1.5 text-xs text-[#C8C8C0]"
               >
-                Cancel
+                No
               </button>
               <button
                 type="button"
                 onClick={() => {
                   if (onSubmit) onSubmit('resign');
-                  else setResignedBy(lockedColor ?? (playVsAi ? 'w' : turn));
+                  else {
+                    setResignedBy(lockedColor ?? (playVsAi ? 'w' : turn));
+                    saveGame(roomId, new Chess());
+                  }
                   setConfirmResign(false);
                 }}
                 className="rounded bg-red-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-red-500"
               >
-                Confirm Resign
+                Yes
               </button>
             </div>
           </div>
@@ -683,9 +740,7 @@ export function ChessBoard({
                 const isLegal = legalTargets.has(square);
                 const castleLabel = castlingTargets.get(square);
                 const isCapture = isLegal && Boolean(cell);
-                const suggestedFrom = suggestedMove && suggestedMove.length >= 4 ? suggestedMove.slice(0, 2) : null;
-                const suggestedTo = suggestedMove && suggestedMove.length >= 4 ? suggestedMove.slice(2, 4) : null;
-                const isSuggested = showAutoControls && (square === suggestedFrom || square === suggestedTo);
+
                 const isLastMove = lastMove?.from === square || lastMove?.to === square;
                 const isPathSquare = !isLastMove && lastMovePath.has(square);
                 const isCheckedKing = checkedKingSquare === square;
@@ -701,8 +756,10 @@ export function ChessBoard({
                         ? 'animate-pulse bg-red-600/80 ring-2 ring-inset ring-red-200'
                         : isSelected
                           ? 'bg-[#D4AF37]/50 ring-2 ring-inset ring-[#D4AF37]'
-                        : isSuggested
-                          ? 'animate-pulse bg-emerald-500/45 ring-2 ring-inset ring-emerald-300'
+                        : hint?.move.from === square
+                          ? 'bg-sky-700'
+                          : hint?.move.to === square
+                            ? 'bg-emerald-700'
                           : isCapture
                             ? 'bg-red-500/40 ring-2 ring-inset ring-red-400'
                             : isLastMove
@@ -769,6 +826,20 @@ export function ChessBoard({
                   </button>
                 );
               }),
+            )}
+            {hint && (
+              <svg viewBox="0 0 800 800" role="img"
+                aria-label={`Suggested move from ${hint.move.from} to ${hint.move.to}`}
+                className="pointer-events-none absolute inset-0 z-20 h-full w-full">
+                <g fill="none" strokeWidth="7">
+                  <rect x={hint.x-46} y={hint.y-46} width="92" height="92" rx="9" stroke="#63d9ff"/>
+                  <rect x={hint.tx-46} y={hint.ty-46} width="92" height="92" rx="9" stroke="#66ffac"/>
+                </g>
+                <g transform={`translate(${hint.x} ${hint.y}) rotate(${hint.angle})`}>
+                  <path d={`M 25 -7 H ${hint.distance-46} V -21 L ${hint.distance-12} 0 L ${hint.distance-46} 21 V 7 H 25 Z`}
+                    fill="#66ffac" stroke="#073829" strokeWidth="3" strokeLinejoin="round"/>
+                </g>
+              </svg>
             )}
           </div>
         </div>

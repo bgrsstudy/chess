@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type StockfishAnalysis } from '../lib/api';
 import { CameraAnalyzer } from './CameraAnalyzer';
 
@@ -8,26 +8,40 @@ interface ChatMessage {
 }
 
 interface DeveloperAiPanelProps {
+  mode: 0 | 1 | 2;
   roomId: string;
   fen: string;
   onBestMoveSuggested?: (bestMove: string | null, evaluation?: string | null) => void;
 }
 
-export function DeveloperAiPanel({ roomId, fen, onBestMoveSuggested }: DeveloperAiPanelProps) {
+export function DeveloperAiPanel({ roomId, mode, fen, onBestMoveSuggested }: DeveloperAiPanelProps) {
   const [analysis, setAnalysis] = useState<StockfishAnalysis | null>(null);
   const [question, setQuestion] = useState('');
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [autoAnalyze, setAutoAnalyze] = useState(true);
+  const positionVersion = useRef(0);
 
   useEffect(() => {
-    if (!autoAnalyze) return;
+    setAnalysis(null);
+    setError(null);
+    onBestMoveSuggested?.(null);
+    return () => { positionVersion.current++; };
+    // The parent callback changes identity on every dashboard render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fen, roomId, mode]);
+
+  useEffect(() => {
+    if (!autoAnalyze) {
+      setLoading(false);
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     setError(null);
     api
-      .analyze(roomId, 0, fen)
+      .analyze(roomId, mode, fen)
       .then((result) => {
         if (cancelled) return;
         setAnalysis(result);
@@ -44,19 +58,21 @@ export function DeveloperAiPanel({ roomId, fen, onBestMoveSuggested }: Developer
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fen, roomId, autoAnalyze]);
+  }, [fen, roomId, mode, autoAnalyze]);
 
   async function handleAnalyze() {
+    const version = positionVersion.current;
     setError(null);
     setLoading(true);
     try {
-      const result = await api.analyze(roomId, 0, fen);
+      const result = await api.analyze(roomId, mode, fen);
+      if (positionVersion.current !== version || result.fen !== fen) return;
       setAnalysis(result);
       onBestMoveSuggested?.(result.bestMove ?? null, result.evaluation ?? null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Analysis failed');
+      if (positionVersion.current === version) setError(err instanceof Error ? err.message : 'Analysis failed');
     } finally {
-      setLoading(false);
+      if (positionVersion.current === version) setLoading(false);
     }
   }
 
@@ -68,7 +84,7 @@ export function DeveloperAiPanel({ roomId, fen, onBestMoveSuggested }: Developer
     setChatHistory((prev) => [...prev, { role: 'user', text: prompt }]);
     setQuestion('');
     try {
-      const result = await api.explain(roomId, 0, fen, prompt);
+      const result = await api.explain(roomId, mode, fen, prompt);
       setChatHistory((prev) => [...prev, { role: 'ai', text: result.explanation }]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Explanation failed');

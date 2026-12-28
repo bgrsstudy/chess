@@ -22,6 +22,7 @@ void main() {
     });
     await tester.pumpWidget(const ChessApp());
     await tester.pumpAndSettle();
+    expect(find.text('Learn from AI'), findsNothing);
     final ai = find.text('Vs AI');
     expect(ai, findsOneWidget);
     await tester.ensureVisible(ai);

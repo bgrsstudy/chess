@@ -52,8 +52,9 @@ public sealed class Arena(ChessDbContext db, IGameRoomService rooms, TimeProvide
     {
         var u = await Account(id);
         if (minutes is not (1 or 5 or 10 or 15 or 30) || ping is < 0 or > 800) throw new HubException("Unsupported clock or high latency.");
+        // Untimed friend rooms have no arena seat and can be resumed separately.
         if (await Seats.AnyAsync(s => s.Player == id) || await db.GameRooms.AnyAsync(r =>
-            r.GameStatus == "InProgress" && (r.WhitePlayerId == id || r.BlackPlayerId == id)))
+            r.Stake != null && r.GameStatus == "InProgress" && (r.WhitePlayerId == id || r.BlackPlayerId == id)))
             throw new HubException("Already playing or queued.");
         var cutoff = Now.AddMinutes(-1);
         if (await Log.CountAsync(j => j.Player == id && j.At > cutoff && j.Key.StartsWith("reserve:")) >= 10)

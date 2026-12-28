@@ -67,6 +67,8 @@ flutter:
   assets:
     - assets/pieces/
     - assets/move.mp3
+    - assets/capture.wav
+    - assets/checkmate.wav
     - assets/chess_academy_logo.png
     - assets/chess_academy_loading.jpg
 
