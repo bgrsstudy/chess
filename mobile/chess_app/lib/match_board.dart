@@ -39,7 +39,7 @@ class MatchBoard extends StatelessWidget {
     required this.onTap,
     required this.slides,
     required this.sequence,
-    this.moveDuration = const Duration(milliseconds: 700),
+    this.moveDuration = const Duration(milliseconds: 900),
   });
   final ch.Chess game;
   final int boardStyle, pieceStyle;
@@ -233,12 +233,12 @@ class MatchBoard extends StatelessWidget {
                   child: IgnorePointer(
                     child: RepaintBoundary(
                       child: TweenAnimationBuilder<Offset>(
-                        key: ValueKey('$sequence-${entry.key}-$size'),
+                        key: ValueKey('$sequence-${entry.key}'),
                         tween: Tween(
                           begin: position(entry.value),
                           end: position(entry.key),
                         ),
-                        curve: Curves.easeInOut,
+                        curve: Curves.easeInOutCubic,
                         duration: MediaQuery.disableAnimationsOf(context)
                             ? Duration.zero
                             : moveDuration,

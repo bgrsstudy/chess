@@ -468,7 +468,7 @@ class _GameScreenState extends State<GameScreen> {
   String _status = 'Connecting...';
   String _color = 'w';
   int _version = -1;
-  static const _moveDuration = Duration(milliseconds: 700);
+  static const _moveDuration = Duration(milliseconds: 900);
   bool _busy = false;
   int? _previewVersion;
   bool _ready = false;
