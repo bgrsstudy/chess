@@ -1331,6 +1331,40 @@ class _GameScreenState extends State<GameScreen> {
     });
   }
 
+  Future<void> _addOpponentAsFriend() async {
+    final s = _snapshot;
+    if (s == null || widget.token.isEmpty) return;
+    final whiteId = s['whitePlayerId']?.toString();
+    final blackId = s['blackPlayerId']?.toString();
+    final peer = whiteId == widget.user.id ? blackId : whiteId;
+    if (peer == null || peer.isEmpty || peer == widget.user.id) return;
+    try {
+      final res = await http
+          .post(
+            Uri.parse('$apiBase/api/club'),
+            headers: {
+              'Authorization': 'Bearer ${widget.token}',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({'action': 'request', 'peer': peer}),
+          )
+          .timeout(const Duration(seconds: 10));
+      if (!mounted) return;
+      final body = res.body.isEmpty ? <String, dynamic>{} : jsonDecode(res.body);
+      final msg = res.statusCode == 200
+          ? 'Friend request sent!'
+          : (body is Map ? body['error']?.toString() : null) ??
+                'Request already sent or player is already your friend.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not send friend request.')),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) => PopScope<void>(
     canPop: _friendly || !_playing,
@@ -1620,6 +1654,12 @@ class _GameScreenState extends State<GameScreen> {
                   _legalTargets = {};
                 });
               },
+            ),
+          if (_online && _snapshot != null)
+            IconButton(
+              tooltip: 'Add friend',
+              icon: const Icon(Icons.person_add),
+              onPressed: _addOpponentAsFriend,
             ),
           if (_friendly && _snapshot != null)
             IconButton(

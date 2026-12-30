@@ -88,6 +88,7 @@ public sealed class GameHub : Hub
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Guid> Connections = new();
     internal static int Online => Connections.Values.Distinct().Count();
+    internal static bool IsOnline(Guid userId) => Connections.Values.Contains(userId);
 
     public override Task OnConnectedAsync()
     {

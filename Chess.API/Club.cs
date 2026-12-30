@@ -30,7 +30,7 @@ public static class Club
                 .ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
             var contacts = links.Select(l => new { peer = Guid.Parse(l.Key.Split(':')[2]), l.Detail })
                 .Where(l => names.ContainsKey(l.peer))
-                .Select(l => new { l.peer, name = names[l.peer], status = l.Detail });
+                .Select(l => new { l.peer, name = names[l.peer], status = l.Detail, online = GameHub.IsOnline(l.peer) });
             var inbox = await rows.Where(j => j.Key.StartsWith("received:"))
                 .OrderByDescending(j => j.At).Take(20).Select(j => new { j.Detail, j.At, j.Delta }).ToListAsync(ct);
             var wins = await rows.CountAsync(j => j.Key.StartsWith("clubwin:"), ct);

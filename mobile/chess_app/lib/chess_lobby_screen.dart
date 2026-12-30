@@ -1098,7 +1098,35 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
                         child: Icon(Icons.person, color: gold),
                       ),
                       const SizedBox(width: 8),
-                      Expanded(child: titleGold(name, lines: 1)),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            titleGold(name, lines: 1),
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.circle,
+                                  size: 8,
+                                  color: v['online'] == true
+                                      ? const Color(0xFF4ADE80)
+                                      : Colors.white38,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  v['online'] == true ? 'Online' : 'Offline',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: v['online'] == true
+                                        ? const Color(0xFF4ADE80)
+                                        : Colors.white54,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
                       IconButton(
                         tooltip: 'Remove',
                         onPressed: () => _send(
