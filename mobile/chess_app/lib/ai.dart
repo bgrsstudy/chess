@@ -6,7 +6,12 @@ enum AiLevel {
   medium('Medium', 'Looks for captures and checkmate', 1, 420),
   hard('High', 'Plans ahead and anticipates replies', 3, 950),
   insane('Insane', 'Searches deeper for tactics', 5, 1800),
-  unbeatable('Unbeatable', 'Deepest search, up to 4 seconds', 7, 4000);
+  unbeatable(
+    'Unbeatable',
+    'Stockfish at maximum skill with a lesson after every reply',
+    7,
+    4000,
+  );
 
   const AiLevel(this.label, this.description, this.depth, this.milliseconds);
   final String label;

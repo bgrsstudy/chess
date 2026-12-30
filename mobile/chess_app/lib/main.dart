@@ -7,6 +7,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart'
     show HapticFeedback, SystemSound, SystemSoundType;
 import 'ai.dart';
+import 'stockfish_coach.dart';
 import 'package:flutter/foundation.dart' show compute;
 import 'config.dart';
 import 'dart:math';
@@ -631,6 +632,7 @@ class _GameScreenState extends State<GameScreen> {
 
   @override
   void dispose() {
+    _coach.dispose();
     _audio?.dispose();
     _pulse?.cancel();
     _hub?.stop();
@@ -1027,6 +1029,17 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   int _searchId = 0;
+  final _coach = StockfishCoach();
+  bool get _unbeatable => _computer && widget.difficulty == AiLevel.unbeatable;
+  MoveLesson? _lesson;
+  bool _engineError = false;
+
+  void _cancelReply() {
+    _searchId++;
+    _coach.cancel();
+    _lesson = null;
+    _engineError = false;
+  }
 
   Future<void> _reply() async {
     if (_game.game_over) {
@@ -1035,6 +1048,24 @@ class _GameScreenState extends State<GameScreen> {
     }
     final id = ++_searchId;
     final fen = _game.fen;
+    if (_unbeatable) {
+      setState(() {
+        _engineError = false;
+        _lesson = null;
+      });
+      try {
+        final lesson = await _coach.play(fen, _moves);
+        if (!mounted || id != _searchId || _game.fen != fen || lesson == null) {
+          return;
+        }
+        _lesson = lesson;
+        _commit(lesson.san);
+      } catch (error) {
+        debugPrint('Stockfish search failed: $error');
+        if (mounted && id == _searchId) setState(() => _engineError = true);
+      }
+      return;
+    }
     await Future<void>.delayed(
       _moveDuration + const Duration(milliseconds: 500),
     );
@@ -1221,7 +1252,7 @@ class _GameScreenState extends State<GameScreen> {
           return;
         }
       } else {
-        _searchId++;
+        _cancelReply();
         setState(() => _resigned = true);
       }
       await showDialog<void>(
@@ -1496,7 +1527,7 @@ class _GameScreenState extends State<GameScreen> {
               icon: const Icon(Icons.undo),
               onPressed: () {
                 setState(() {
-                  _searchId++;
+                  _cancelReply();
                   if (_game.history.isEmpty) return;
                   var last = _game.history.last.move;
                   _checkmateDialogShown = false;
@@ -1521,7 +1552,7 @@ class _GameScreenState extends State<GameScreen> {
               icon: const Icon(Icons.refresh),
               onPressed: () {
                 setState(() {
-                  _searchId++;
+                  _cancelReply();
                   _checkmateDialogShown = false;
                   _game.reset();
                   _slides = {};
@@ -1657,6 +1688,54 @@ class _GameScreenState extends State<GameScreen> {
                             color: Color(0xFFD4AF37),
                           ),
                         ),
+                        if (_unbeatable)
+                          Card(
+                            color: const Color(0xff231b16),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    _lesson == null
+                                        ? 'Stockfish · Full strength'
+                                        : 'Stockfish played ${_lesson!.san}',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      color: Color(0xffffd36a),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  if (_engineError) ...[
+                                    const Text(
+                                      'Stockfish could not finish this move.',
+                                    ),
+                                    TextButton(
+                                      onPressed: _reply,
+                                      child: const Text('Retry Stockfish'),
+                                    ),
+                                  ] else if (_lesson != null) ...[
+                                    Text(_lesson!.explanation),
+                                    if (_lesson!.response != null &&
+                                        !_game.game_over)
+                                      ExpansionTile(
+                                        tilePadding: EdgeInsets.zero,
+                                        title: const Text(
+                                          'Show a strong reply',
+                                        ),
+                                        children: [Text(_lesson!.response!)],
+                                      ),
+                                  ] else if (_game.turn == ch.Color.BLACK &&
+                                      !_game.game_over)
+                                    const Text('Analyzing your move…')
+                                  else if (!_game.game_over)
+                                    const Text(
+                                      'You play White. After each reply, discover what Black’s move changes.',
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
                         _seat(false),
                         CaptureStrip(
                           white: _color == 'b',
