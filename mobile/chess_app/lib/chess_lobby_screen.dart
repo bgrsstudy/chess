@@ -1050,6 +1050,38 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
           Column(
             children: [
               titleGold('Invite your friends!'),
+              const SizedBox(height: 8),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black26,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: gold.withValues(alpha: .35)),
+                ),
+                child: Column(
+                  children: [
+                    const Text(
+                      'My Player Code',
+                      style: TextStyle(fontSize: 11, color: Colors.white60),
+                    ),
+                    const SizedBox(height: 4),
+                    SelectableText(
+                      _club!['id'].toString(),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontFamily: 'monospace',
+                        color: gold,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               const SizedBox(height: 12),
               _pair(
                 plaque(
