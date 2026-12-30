@@ -528,7 +528,10 @@ function PlayerDashboard() {
         </button>
         <button
           type="button"
-          onClick={() => startGame('friend')}
+          onClick={() => {
+            if (gameMode === 'friend' && online) return;
+            startGame('friend');
+          }}
           className={`rounded px-3 py-1.5 text-xs font-semibold ${gameMode === 'friend' ? 'bg-[#D4AF37] text-[#121212]' : 'border border-[#3A3A3A] text-[#C8C8C0] hover:border-[#D4AF37]/60'}`}
         >
           Human vs Friend

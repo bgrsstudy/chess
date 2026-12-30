@@ -460,7 +460,9 @@ export function ChessBoard({
   else if (game.isDraw()) drawReason = 'Fifty-move rule / Draw';
 
   const waiting = lockedColor ? turn !== lockedColor : playVsAi && turn === 'b';
-  const side = turn === 'w' ? `${whiteName} (White)` : `${blackName} (Black)`;
+  const side = turn === 'w'
+    ? (whiteName === 'White' ? 'White' : `${whiteName} (White)`)
+    : (blackName === 'Black' ? 'Black' : `${blackName} (Black)`);
   let statusText = `${side} — ${waiting ? 'Opponent’s turn' : 'Your turn'}`;
   if (onlineEnded) statusText = onlineStatus!;
   else if (resignedBy) statusText = `${winnerLabel} wins by resignation!`;
