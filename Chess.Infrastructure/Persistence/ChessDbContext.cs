@@ -13,6 +13,10 @@ public sealed class ChessDbContext : DbContext, IChessDbContext
     public DbSet<SystemHealthRecord> SystemHealthRecords => Set<SystemHealthRecord>();
     public DbSet<User> Users => Set<User>();
     public DbSet<GameRoom> GameRooms => Set<GameRoom>();
+    public DbSet<AppRelease> AppReleases => Set<AppRelease>();
+    public DbSet<RemoteConfigVersion> RemoteConfigVersions => Set<RemoteConfigVersion>();
+    public DbSet<UpdateTelemetryEvent> UpdateTelemetryEvents => Set<UpdateTelemetryEvent>();
+    public DbSet<UpdateAuditLog> UpdateAuditLogs => Set<UpdateAuditLog>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -111,6 +115,90 @@ public sealed class ChessDbContext : DbContext, IChessDbContext
             entity.Property(e => e.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
             entity.Property(e => e.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
             entity.HasIndex(e => e.Code).IsUnique().HasDatabaseName("ix_game_rooms_code");
+        });
+
+        modelBuilder.Entity<AppRelease>(entity =>
+        {
+            entity.ToTable("app_releases");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+            entity.Property(e => e.Version).HasColumnName("version").HasMaxLength(32).IsRequired();
+            entity.Property(e => e.BuildNumber).HasColumnName("build_number").IsRequired();
+            entity.Property(e => e.PatchNumber).HasColumnName("patch_number").IsRequired();
+            entity.Property(e => e.Platform).HasColumnName("platform").HasMaxLength(16).IsRequired();
+            entity.Property(e => e.Channel).HasColumnName("channel").HasMaxLength(16).IsRequired();
+            entity.Property(e => e.ReleaseType).HasColumnName("release_type").HasMaxLength(16).IsRequired();
+            entity.Property(e => e.Mandatory).HasColumnName("mandatory").IsRequired();
+            entity.Property(e => e.MinSupportedVersion).HasColumnName("min_supported_version").HasMaxLength(32).IsRequired();
+            entity.Property(e => e.RolloutPercent).HasColumnName("rollout_percent").IsRequired();
+            entity.Property(e => e.Status).HasColumnName("status").HasMaxLength(24).IsRequired();
+            entity.Property(e => e.ReleaseNotes).HasColumnName("release_notes").IsRequired();
+            entity.Property(e => e.ArtifactUrl).HasColumnName("artifact_url");
+            entity.Property(e => e.Sha256Checksum).HasColumnName("sha256_checksum").HasMaxLength(64).IsRequired();
+            entity.Property(e => e.Signature).HasColumnName("signature").HasMaxLength(128).IsRequired();
+            entity.Property(e => e.ShorebirdPatchId).HasColumnName("shorebird_patch_id").HasMaxLength(128);
+            entity.Property(e => e.PublishedBy).HasColumnName("published_by").IsRequired();
+            entity.Property(e => e.PublishedAtUtc).HasColumnName("published_at_utc").IsRequired();
+            entity.Property(e => e.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
+            entity.Property(e => e.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
+            entity.HasIndex(e => new { e.Channel, e.Platform, e.Status, e.PublishedAtUtc })
+                .HasDatabaseName("ix_app_releases_channel_platform_status");
+        });
+
+        modelBuilder.Entity<RemoteConfigVersion>(entity =>
+        {
+            entity.ToTable("remote_config_versions");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+            entity.Property(e => e.Version).HasColumnName("version").IsRequired();
+            entity.Property(e => e.Channel).HasColumnName("channel").HasMaxLength(16).IsRequired();
+            entity.Property(e => e.ConfigJson).HasColumnName("config_json").IsRequired();
+            entity.Property(e => e.Sha256Checksum).HasColumnName("sha256_checksum").HasMaxLength(64).IsRequired();
+            entity.Property(e => e.Signature).HasColumnName("signature").HasMaxLength(128).IsRequired();
+            entity.Property(e => e.Status).HasColumnName("status").HasMaxLength(24).IsRequired();
+            entity.Property(e => e.Notes).HasColumnName("notes").IsRequired();
+            entity.Property(e => e.PublishedBy).HasColumnName("published_by").IsRequired();
+            entity.Property(e => e.PublishedAtUtc).HasColumnName("published_at_utc").IsRequired();
+            entity.Property(e => e.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
+            entity.Property(e => e.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
+            entity.HasIndex(e => new { e.Channel, e.Version }).IsUnique();
+            entity.HasIndex(e => new { e.Channel, e.Status, e.Version })
+                .HasDatabaseName("ix_remote_config_versions_channel_status");
+        });
+
+        modelBuilder.Entity<UpdateTelemetryEvent>(entity =>
+        {
+            entity.ToTable("update_telemetry_events");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+            entity.Property(e => e.UserId).HasColumnName("user_id");
+            entity.Property(e => e.DeviceId).HasColumnName("device_id").HasMaxLength(128).IsRequired();
+            entity.Property(e => e.Platform).HasColumnName("platform").HasMaxLength(16).IsRequired();
+            entity.Property(e => e.Channel).HasColumnName("channel").HasMaxLength(16).IsRequired();
+            entity.Property(e => e.CurrentVersion).HasColumnName("current_version").HasMaxLength(32).IsRequired();
+            entity.Property(e => e.TargetVersion).HasColumnName("target_version").HasMaxLength(32);
+            entity.Property(e => e.PatchNumber).HasColumnName("patch_number");
+            entity.Property(e => e.EventType).HasColumnName("event_type").HasMaxLength(32).IsRequired();
+            entity.Property(e => e.ErrorCode).HasColumnName("error_code").HasMaxLength(64);
+            entity.Property(e => e.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
+            entity.Property(e => e.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
+            entity.HasIndex(e => e.CreatedAtUtc).HasDatabaseName("ix_update_telemetry_events_created");
+            entity.HasIndex(e => new { e.Channel, e.EventType }).HasDatabaseName("ix_update_telemetry_events_channel_event");
+        });
+
+        modelBuilder.Entity<UpdateAuditLog>(entity =>
+        {
+            entity.ToTable("update_audit_logs");
+            entity.HasKey(e => e.Id);
+            entity.Property(e => e.Id).HasColumnName("id").ValueGeneratedNever();
+            entity.Property(e => e.ActorId).HasColumnName("actor_id").IsRequired();
+            entity.Property(e => e.Action).HasColumnName("action").HasMaxLength(64).IsRequired();
+            entity.Property(e => e.TargetType).HasColumnName("target_type").HasMaxLength(32).IsRequired();
+            entity.Property(e => e.TargetId).HasColumnName("target_id").HasMaxLength(64).IsRequired();
+            entity.Property(e => e.DetailJson).HasColumnName("detail_json").IsRequired();
+            entity.Property(e => e.CreatedAtUtc).HasColumnName("created_at_utc").IsRequired();
+            entity.Property(e => e.UpdatedAtUtc).HasColumnName("updated_at_utc").IsRequired();
+            entity.HasIndex(e => e.CreatedAtUtc).HasDatabaseName("ix_update_audit_logs_created");
         });
     }
 }

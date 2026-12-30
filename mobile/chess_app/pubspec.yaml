@@ -72,6 +72,7 @@ flutter:
     - assets/checkmate.wav
     - assets/chess_academy_logo.png
     - assets/chess_academy_loading.jpg
+    - shorebird.yaml
 
   # To add assets to your application, add an assets section, like this:
   # assets:

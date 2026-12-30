@@ -1,0 +1,121 @@
+name: Smart Auto-Update CI/CD
+
+on:
+  push:
+    branches: [master, staging]
+  pull_request:
+    branches: [master]
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: Target environment (staging or production)
+        required: true
+        default: staging
+        type: choice
+        options:
+          - staging
+          - production
+      publish_shorebird_patch:
+        description: Publish Shorebird Dart OTA patch (requires SHOREBIRD_TOKEN secret)
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  test-backend:
+    name: Backend Build & Test (.NET 10)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Restore
+        run: dotnet restore Chess.slnx
+      - name: Build
+        run: dotnet build Chess.slnx --no-restore -c Release
+      - name: Test
+        run: dotnet test Chess.Tests/Chess.Tests.csproj --no-build -c Release
+
+  test-web:
+    name: Web Build & Test (React + Vite)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend/chess-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/chess-web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npx vitest run
+
+  test-flutter:
+    name: Flutter Analyze & Test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile/chess_app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze lib/auto_update_service.dart lib/main.dart lib/match_board.dart
+      - run: flutter test test/auto_update_service_test.dart test/game_test.dart
+
+  deploy-staging:
+    name: Deploy Staging Updates
+    needs: [test-backend, test-web, test-flutter]
+    if: github.ref == 'refs/heads/staging' || (github.event_name == 'workflow_dispatch' && inputs.target_env == 'staging')
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish Shorebird patch (staging)
+        if: ${{ inputs.publish_shorebird_patch == true && env.SHOREBIRD_TOKEN != '' }}
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          curl --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/shorebirdtech/install/main/install.sh -sSf | bash
+          echo "$HOME/.shorebird/bin" >> "$GITHUB_PATH"
+          cd mobile/chess_app
+          "$HOME/.shorebird/bin/shorebird" patch android --track staging --force
+      - name: Note manual setup if Shorebird not yet configured
+        if: ${{ env.SHOREBIRD_TOKEN == '' }}
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: echo "SHOREBIRD_TOKEN secret not configured; skipping OTA patch step."
+
+  deploy-production:
+    name: Deploy Production Updates (Approval Required)
+    needs: [test-backend, test-web, test-flutter]
+    if: github.event_name == 'workflow_dispatch' && inputs.target_env == 'production'
+    runs-on: ubuntu-latest
+    # Configure required reviewers on the 'production' Environment in GitHub Settings.
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish Shorebird patch (production)
+        if: ${{ inputs.publish_shorebird_patch == true && env.SHOREBIRD_TOKEN != '' }}
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: |
+          curl --proto '=https' --tlsv1.2 https://raw.githubusercontent.com/shorebirdtech/install/main/install.sh -sSf | bash
+          echo "$HOME/.shorebird/bin" >> "$GITHUB_PATH"
+          cd mobile/chess_app
+          "$HOME/.shorebird/bin/shorebird" patch android --track stable
+      - name: Note manual setup if Shorebird not yet configured
+        if: ${{ env.SHOREBIRD_TOKEN == '' }}
+        env:
+          SHOREBIRD_TOKEN: ${{ secrets.SHOREBIRD_TOKEN }}
+        run: echo "SHOREBIRD_TOKEN secret not configured; skipping OTA patch step."

@@ -23,6 +23,7 @@ builder.Services
 
 
 builder.Services.Configure<OwnerSetupOptions>(builder.Configuration.GetSection(OwnerSetupOptions.SectionName));
+builder.Services.Configure<AutoUpdateOptions>(builder.Configuration.GetSection(AutoUpdateOptions.SectionName));
 
 var corsOptions = builder.Configuration
     .GetSection(CorsOptions.SectionName)
@@ -532,6 +533,7 @@ app.MapPost("/api/games/{roomId}/ai/explain", async (
 app.MapArena();
 app.MapClub();
 app.MapPlayerGames();
+app.MapAutoUpdates();
 app.MapHub<GameHub>("/hubs/game", options => options.CloseOnAuthenticationExpiration = true);
 
 app.Run();

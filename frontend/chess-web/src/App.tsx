@@ -7,6 +7,7 @@ import * as signalR from '@microsoft/signalr';
 import { CameraAnalyzer } from './components/CameraAnalyzer';
 import { ChessBoard } from './components/ChessBoard';
 import { DeveloperAiPanel } from './components/DeveloperAiPanel';
+import { UpdateManagementPanel } from './components/UpdateManagementPanel';
 import { getStoredToken, formatRole, isOwnerRole } from './lib/api';
 import { useAuth } from './lib/auth';
 
@@ -438,6 +439,17 @@ function PlayerDashboard() {
       enter().catch(failed);
     });
     connection.on('MatchFailed', failed);
+    connection.on('UpdateAvailable', (payload: { version?: string; patchNumber?: number; kind?: string; mandatory?: boolean }) => {
+      if (!active) return;
+      const label = payload.version
+        ? `Update ${payload.version}${payload.patchNumber ? ` (p${payload.patchNumber})` : ''} available`
+        : 'New app configuration available';
+      setNotice((prev) => prev || `${label}${payload.mandatory ? ' (required after match)' : ''}`);
+    });
+    connection.on('ConfigUpdated', () => {
+      if (!active) return;
+      setNotice((prev) => prev || 'Remote configuration updated.');
+    });
     connection.onreconnecting(() => { if (active) setRoomStatus('connecting'); });
     const restore=async()=>{
       if(!session?.code){
@@ -723,6 +735,9 @@ function PlayerDashboard() {
           />
         )}
       </div>
+      {isOwnerRole(user?.role) && user?.isEmailVerified && (
+        <UpdateManagementPanel apiBase={API_BASE} />
+      )}
     </section>
   );
 }

@@ -19,6 +19,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'chess_lobby_screen.dart';
 import 'chess_piece_3d.dart';
+import 'auto_update_service.dart';
 
 void main() {
   runApp(const ChessApp());
@@ -131,10 +132,11 @@ class AuthGate extends StatefulWidget {
   State<AuthGate> createState() => _AuthGateState();
 }
 
-class _AuthGateState extends State<AuthGate> {
+class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
   static const _tokenKey = 'chess_access_token';
   static const _userKey = 'chess_auth_user';
 
+  final AutoUpdateService _updater = AutoUpdateService();
   AuthUser? _user;
   String? _token;
   bool _restoring = true;
@@ -142,7 +144,23 @@ class _AuthGateState extends State<AuthGate> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _restoreSession();
+    unawaited(_updater.loadCachedConfig().then((_) => _updater.checkAndSync(authToken: _token)));
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _updater.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_updater.checkAndSync(authToken: _token));
+    }
   }
 
   Future<void> _restoreSession() async {
@@ -239,24 +257,30 @@ class _AuthGateState extends State<AuthGate> {
       onLogout: _onLogout,
       onPlay:
           (mode, {required difficulty, required sound, required tilted}) async {
-            await Navigator.of(context).push(
-              MaterialPageRoute(
-                builder: (gameContext) => GameScreen(
-                  mode: mode,
-                  difficulty: difficulty,
-                  sound: sound,
-                  tilted: tilted,
-                  user: player,
-                  token: token,
-                  onLogout: () {
-                    Navigator.of(
-                      gameContext,
-                    ).popUntil((route) => route.isFirst);
-                    _onLogout();
-                  },
+            _updater.setActiveMatch(true);
+            try {
+              await Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (gameContext) => GameScreen(
+                    mode: mode,
+                    difficulty: difficulty,
+                    sound: sound,
+                    tilted: tilted,
+                    user: player,
+                    token: token,
+                    onLogout: () {
+                      Navigator.of(
+                        gameContext,
+                      ).popUntil((route) => route.isFirst);
+                      _onLogout();
+                    },
+                  ),
                 ),
-              ),
-            );
+              );
+            } finally {
+              _updater.setActiveMatch(false);
+              unawaited(_updater.checkAndSync(authToken: token));
+            }
           },
     );
   }
@@ -1273,11 +1297,13 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
+  bool get _friendly => _online && !_arena && !_classicFree;
+
   @override
   Widget build(BuildContext context) => PopScope<void>(
-    canPop: !_playing,
+    canPop: _friendly || !_playing,
     onPopInvokedWithResult: (didPop, result) {
-      if (!didPop && _playing) _confirmResignation();
+      if (!didPop && _playing && !_friendly) _confirmResignation();
     },
     child: _buildGame(context),
   );

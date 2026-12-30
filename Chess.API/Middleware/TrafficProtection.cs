@@ -56,6 +56,8 @@ public static class TrafficProtection
                     if (path.StartsWithSegments("/api/club") && HttpMethods.IsPost(ctx.Request.Method))
                         return Window("club:" + player, 20);
                     if (path.StartsWithSegments("/api/rewards")) return Window("reward:" + player, 6);
+                    if (path.StartsWithSegments("/api/updates/report")) return Window("update-report:" + player, 30);
+                    if (path.StartsWithSegments("/api/updates")) return Window("updates:" + player, 60);
                     if (path.StartsWithSegments("/hubs/game")) return Window("hub:" + player, 120);
                     return Window("api:" + player, 180);
                 }),
