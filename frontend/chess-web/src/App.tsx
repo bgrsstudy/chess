@@ -677,7 +677,7 @@ function PlayerDashboard() {
           externalFen={externalFen}
           flipped={playerColor === 'b'}
           lockedColor={online ? playerColor : null}
-          moveDurationMs={online ? Math.min(state?.moveDurationMs ?? 150, 150) : undefined}
+
           onlineHistory={online ? [state?.moveHistory, pendingMove].filter(Boolean).join(',').split(',').slice(0,ply).join(',') : undefined}
           onSubmit={online ? (san) => {
             if (roomStatus === 'connected' && state?.gameStatus === 'InProgress') send.current(san);

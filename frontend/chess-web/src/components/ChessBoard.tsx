@@ -130,7 +130,7 @@ export function ChessBoard({
   roomId = 'demo-room',
   externalFen = null,
   onPracticeEnd, onFenChange, onPositionChange, onlineHistory, onlineStatus, onSubmit, onOnlineReset,
-  moveDurationMs = 1000,
+  moveDurationMs = 360,
   showAutoControls = false,
   difficulty = 'medium',
   playVsAi = false,
@@ -807,7 +807,7 @@ export function ChessBoard({
                         const toCol = renderFiles.indexOf(file);
                         const toRow = renderRanks.indexOf(rank);
                         if (fromCol >= 0 && fromRow >= 0 && toCol >= 0 && toRow >= 0) {
-                          slideClass += ' animate-chess-slide';
+                          slideClass += ' animate-chess-slide motion-reduce:animate-none';
                           slideStyle = {
                             animationDuration: `${moveDurationMs}ms`,
                             '--slide-x': `${(fromCol - toCol) * 100}%`,
