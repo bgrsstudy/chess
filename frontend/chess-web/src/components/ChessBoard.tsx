@@ -18,6 +18,7 @@ interface ChessBoardProps {
   onlineHistory?: string;
   onlineStatus?: string;
   onOnlineReset?: () => void;
+  onOnlineUndo?: () => void;
   onSubmit?: (san: string) => void;
   onPracticeEnd?: (moves: string[]) => void;
   onFenChange?: (fen: string) => void;
@@ -129,7 +130,7 @@ function GameNavigationGuard({ prompt }: { prompt: (open: boolean) => void }) {
 export function ChessBoard({
   roomId = 'demo-room',
   externalFen = null,
-  onPracticeEnd, onFenChange, onPositionChange, onlineHistory, onlineStatus, onSubmit, onOnlineReset,
+  onPracticeEnd, onFenChange, onPositionChange, onlineHistory, onlineStatus, onSubmit, onOnlineReset, onOnlineUndo,
   moveDurationMs = 900,
   showAutoControls = false,
   difficulty = 'medium',
@@ -411,6 +412,10 @@ export function ChessBoard({
   }
 
   function handleUndo() {
+    if (onSubmit) {
+      onOnlineUndo?.();
+      return;
+    }
     const next = cloneGame(gameRef.current);
     let undone = next.undo();
     if (!undone) return;
@@ -570,7 +575,7 @@ export function ChessBoard({
           <button
             type="button"
             onClick={handleUndo}
-            disabled={!!onSubmit || !!resignedBy || history.length === 0}
+            disabled={(onSubmit ? !onOnlineUndo : !!resignedBy) || history.length === 0}
             className="rounded border border-[#D4AF37]/50 px-2 py-1.5 text-[11px] font-medium text-[#D4AF37] hover:bg-[#D4AF37]/10 disabled:opacity-40 sm:px-3 sm:py-1 sm:text-xs"
           >
             Undo

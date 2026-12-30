@@ -420,7 +420,7 @@ function PlayerDashboard() {
         return;
       }
       busy = true;
-      if (san !== 'resign') setPendingMove(san);
+      if (san !== 'resign' && san !== 'undo') setPendingMove(san);
       try {
         update(await connection.invoke<RoomState>('Play', code, color, san, version));
       } catch {
@@ -696,6 +696,9 @@ function PlayerDashboard() {
           onlineHistory={online ? [state?.moveHistory, pendingMove].filter(Boolean).join(',').split(',').slice(0,ply).join(',') : undefined}
           onSubmit={online ? (san) => {
             if (roomStatus === 'connected' && state?.gameStatus === 'InProgress') send.current(san);
+          } : undefined}
+          onOnlineUndo={online && state?.stake == null && state?.gameStatus === 'InProgress' ? () => {
+            if (roomStatus === 'connected') send.current('undo');
           } : undefined}
           whiteName={playerColor === 'w' ? (user?.displayName ?? 'White') : 'White'}
           blackName={gameMode === 'ai' ? 'Computer' : playerColor === 'b' ? (user?.displayName ?? 'Black') : 'Black'}

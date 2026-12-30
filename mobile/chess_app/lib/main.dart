@@ -802,14 +802,14 @@ class _GameScreenState extends State<GameScreen> {
 
   Future<void> _submit(String san) async {
     final hub = _hub;
-    if ((_delta < 0 && san != 'resign') || !_ready || _busy || hub == null) {
+    if ((_delta < 0 && san != 'resign' && san != 'undo') || !_ready || _busy || hub == null) {
       return;
     }
     final confirmed = _snapshot;
     final version = _version;
     setState(() {
       _busy = true;
-      if (san != 'resign' && confirmed != null && _game.move(san)) {
+      if (san != 'resign' && san != 'undo' && confirmed != null && _game.move(san)) {
         _previewVersion = version;
         _moves.add(san);
         final move = _game.history.last.move;
@@ -1544,11 +1544,15 @@ class _GameScreenState extends State<GameScreen> {
               icon: const Icon(Icons.flag),
               onPressed: _confirmResignation,
             ),
-          if (!_online)
+          if (!_online || (_friendly && _ready && _moves.isNotEmpty))
             IconButton(
               tooltip: 'Undo',
               icon: const Icon(Icons.undo),
               onPressed: () {
+                if (_friendly) {
+                  _submit('undo');
+                  return;
+                }
                 setState(() {
                   _cancelReply();
                   if (_game.history.isEmpty) return;

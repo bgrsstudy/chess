@@ -123,6 +123,24 @@ public sealed class GameRoomService : IGameRoomService
         {
             room.GameStatus = color == "w" ? "Black wins" : "White wins";
         }
+        else if (moveNotation == "undo")
+        {
+            if (room.Stake != null || room.Mode != Domain.Enums.GameMode.HumanVsHuman)
+                return new MoveResult(false, "Undo is only available in friendly matches.", ToSnapshot(room));
+
+            var moves = room.MoveHistory.Split(',', StringSplitOptions.RemoveEmptyEntries);
+            if (moves.Length == 0)
+                return new MoveResult(false, "No moves to undo.", ToSnapshot(room));
+
+            var remaining = moves[..^1];
+            var board = new ChessBoard { AutoEndgameRules = AutoEndgameRules.All };
+            foreach (var san in remaining)
+                board.Move(san);
+
+            room.CurrentFen = board.ToFen();
+            room.CurrentTurn = remaining.Length % 2 == 0 ? "w" : "b";
+            room.MoveHistory = string.Join(",", remaining);
+        }
         else
         {
             if (room.CurrentTurn != assignedColor)
