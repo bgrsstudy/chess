@@ -701,13 +701,13 @@ function PlayerDashboard() {
           showAutoControls={isOwner && !online}
           difficulty={aiDifficulty}
           playVsAi={gameMode === 'ai'}
-          suggestedMove={isOwner ? suggestedMove : null}
-          suggestedEval={isOwner ? suggestedEval : null}
+          suggestedMove={isOwner && !online ? suggestedMove : null}
+          suggestedEval={isOwner && !online ? suggestedEval : null}
         />
         {user && <PlayerPanel key={user.id}
           revision={[saved, state?.roomCode, state?.gameStatus].join(':')}
           resume={code => startGame('friend', code)} />}
-        {isOwner && (!online || state !== null) && (
+        {isOwner && !online && (
           <DeveloperAiPanel
             key={roomId}
             mode={online ? 0 : gameMode === 'ai' ? 1 : 2}

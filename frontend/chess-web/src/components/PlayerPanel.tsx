@@ -18,17 +18,6 @@ export function PlayerPanel({ resume, revision }: { resume: (code: string) => vo
   }, []);
   useEffect(() => { void refresh(); }, [revision, refresh]);
 
-  async function claim() {
-    setBusy(true);
-    try {
-      await api.claim();
-      await refresh();
-    } catch {
-      setError('Reward unavailable. Try again.');
-      setBusy(false);
-    }
-  }
-
   return <aside className="space-y-5 rounded-2xl border border-white/10 bg-[#181818] p-5 text-sm text-stone-200">
     <header className="flex items-center justify-between">
       <h2 className="text-lg font-bold">{data?.profile.displayName ?? 'My account'}</h2>
@@ -43,10 +32,6 @@ export function PlayerPanel({ resume, revision }: { resume: (code: string) => vo
             <strong className="block text-xl text-white">{count}</strong>{label}
           </div>)}
       </div>
-      <button className="w-full rounded-lg bg-amber-300 py-2 font-semibold text-black disabled:bg-stone-400"
-        disabled={busy || data.profile.dailyClaimed} onClick={claim}>
-        {data.profile.dailyClaimed ? 'Daily bonus collected' : 'Collect 200 daily coins'}
-      </button>
       <h3 className="font-semibold">Recent games</h3>
       <div className="max-h-64 overflow-auto">
         {!data.games.length && <p>Finish a practice game or create a room to get started.</p>}

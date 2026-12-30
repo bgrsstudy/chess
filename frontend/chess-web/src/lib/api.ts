@@ -82,9 +82,6 @@ export const api = {
     ]);
     return {profile, games, leaders};
   },
-  claim() {
-    return request('/api/rewards/claim', {method: 'POST'});
-  },
   practice(moves: string[], difficulty: string) {
     return request('/api/player/games/practice', {
       method: 'POST', body: JSON.stringify({id: crypto.randomUUID(), moves, difficulty}),
