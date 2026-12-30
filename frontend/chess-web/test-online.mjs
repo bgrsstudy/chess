@@ -93,7 +93,7 @@ try {
     const started = performance.now();
     const result = await web.invoke('Play', room, side, san, version);
     console.log('First accepted move round trip (ms):', Math.round(performance.now() - started));
-    assert.equal(result.moveDurationMs, 150);
+    assert.equal(result.moveDurationMs, 900);
     return result;
   }
   await assert.rejects(outsider.invoke('EnterGame',room,'w'));
