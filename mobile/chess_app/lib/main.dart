@@ -800,16 +800,17 @@ class _GameScreenState extends State<GameScreen> {
     });
   }
 
-  Future<void> _submit(String san) async {
+  Future<void> _submit(String san, {bool allowFinished = false}) async {
     final hub = _hub;
-    if ((_delta < 0 && san != 'resign' && san != 'undo') || !_ready || _busy || hub == null) {
+    final special = san == 'resign' || san == 'undo' || san == 'restart';
+    if ((_delta < 0 && !special) || (!allowFinished && !_ready) || _busy || hub == null) {
       return;
     }
     final confirmed = _snapshot;
     final version = _version;
     setState(() {
       _busy = true;
-      if (san != 'resign' && san != 'undo' && confirmed != null && _game.move(san)) {
+      if (!special && confirmed != null && _game.move(san)) {
         _previewVersion = version;
         _moves.add(san);
         final move = _game.history.last.move;
@@ -928,13 +929,20 @@ class _GameScreenState extends State<GameScreen> {
           ),
           actionsAlignment: MainAxisAlignment.center,
           actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('OK'),
+            ),
             FilledButton(
               style: FilledButton.styleFrom(
                 backgroundColor: const Color(0xFFD4AF37),
                 foregroundColor: const Color(0xFF121212),
               ),
-              onPressed: () => Navigator.of(context).pop(),
-              child: const Text('OK'),
+              onPressed: () {
+                Navigator.of(context).pop();
+                _playAgain();
+              },
+              child: const Text('Play Again'),
             ),
           ],
         ),
@@ -1299,6 +1307,30 @@ class _GameScreenState extends State<GameScreen> {
 
   bool get _friendly => _online && !_arena && !_classicFree;
 
+  void _playAgain() {
+    if (_arena) {
+      _action('Rematch');
+      return;
+    }
+    if (_friendly) {
+      _checkmateDialogShown = false;
+      _resigned = false;
+      _submit('restart', allowFinished: true);
+      return;
+    }
+    setState(() {
+      _cancelReply();
+      _resigned = false;
+      _checkmateDialogShown = false;
+      _lesson = null;
+      _game.reset();
+      _slides = {};
+      _moves.clear();
+      _selected = null;
+      _legalTargets = {};
+    });
+  }
+
   @override
   Widget build(BuildContext context) => PopScope<void>(
     canPop: _friendly || !_playing,
@@ -1589,11 +1621,12 @@ class _GameScreenState extends State<GameScreen> {
                 });
               },
             ),
-          IconButton(
-            tooltip: 'Logout',
-            icon: const Icon(Icons.logout),
-            onPressed: widget.onLogout,
-          ),
+          if (_friendly && _snapshot != null)
+            IconButton(
+              tooltip: 'Play Again',
+              icon: const Icon(Icons.replay),
+              onPressed: _playAgain,
+            ),
         ],
       ),
       body: Wood(

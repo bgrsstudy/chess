@@ -116,6 +116,23 @@ public sealed class GameRoomService : IGameRoomService
         if (color != assignedColor)
             return new MoveResult(false, "You can only move your own pieces.", ToSnapshot(room));
 
+        if (moveNotation == "restart")
+        {
+            if (room.Stake != null || room.Mode != Domain.Enums.GameMode.HumanVsHuman)
+                return new MoveResult(false, "Play Again is only available in friendly matches here.", ToSnapshot(room));
+
+            room.CurrentFen = GameRoom.InitialFen;
+            room.CurrentTurn = "w";
+            room.MoveHistory = string.Empty;
+            room.GameStatus = room.WhitePlayerId is not null && room.BlackPlayerId is not null
+                ? "InProgress"
+                : "Waiting";
+            room.Version++;
+            room.UpdatedAtUtc = DateTimeOffset.UtcNow;
+            await _dbContext.SaveChangesAsync(ct);
+            return new MoveResult(true, null, ToSnapshot(room));
+        }
+
         if (room.GameStatus != "InProgress" || string.IsNullOrWhiteSpace(moveNotation))
             return new MoveResult(false, "Game is not active.", ToSnapshot(room));
 

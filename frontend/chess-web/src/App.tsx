@@ -29,13 +29,20 @@ function Layout({ children }: { children: React.ReactNode }) {
             {user ? (
               <>
                 <span className="text-xs text-[#D4AF37]">{user.displayName} ({formatRole(user.role)})</span>
-                <button
-                  type="button"
-                  onClick={logout}
-                  className="rounded border border-[#3A3A3A] px-3 py-1.5 text-xs hover:border-[#D4AF37]/60 hover:text-[#D4AF37]"
-                >
-                  Logout
-                </button>
+                <details className="relative">
+                  <summary className="cursor-pointer list-none rounded border border-[#3A3A3A] px-3 py-1.5 text-xs hover:border-[#D4AF37]/60 hover:text-[#D4AF37]">
+                    Settings
+                  </summary>
+                  <div className="absolute right-0 z-50 mt-2 w-40 rounded border border-[#3A3A3A] bg-[#181818] p-2 shadow-xl">
+                    <button
+                      type="button"
+                      onClick={logout}
+                      className="w-full rounded border border-red-500/40 px-3 py-1.5 text-left text-xs text-red-300 hover:bg-red-950/40"
+                    >
+                      Logout
+                    </button>
+                  </div>
+                </details>
               </>
             ) : (
               <>
@@ -420,7 +427,7 @@ function PlayerDashboard() {
         return;
       }
       busy = true;
-      if (san !== 'resign' && san !== 'undo') setPendingMove(san);
+      if (san !== 'resign' && san !== 'undo' && san !== 'restart') setPendingMove(san);
       try {
         update(await connection.invoke<RoomState>('Play', code, color, san, version));
       } catch {
@@ -679,15 +686,13 @@ function PlayerDashboard() {
               if (state.gameStatus === 'InProgress' || state.gameStatus === 'Ready') {
                 window.alert('Finish the arena game or resign before starting another match.');
               } else {
-                showLobby(true);
+                queue(state.stake, state.minutes, state.roomCode);
               }
               return;
             }
-            if (window.confirm('Start over in a new room? Your current game will stay saved. Share the new code with your opponent.')) {
-              setStrategyLog([]);
-              setSuggestedEval(null);
-              handleCreateRoom();
-            }
+            setStrategyLog([]);
+            setSuggestedEval(null);
+            send.current('restart');
           }}
           externalFen={externalFen}
           flipped={playerColor === 'b'}
