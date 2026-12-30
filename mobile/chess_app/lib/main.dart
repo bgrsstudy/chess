@@ -468,7 +468,7 @@ class _GameScreenState extends State<GameScreen> {
   String _status = 'Connecting...';
   String _color = 'w';
   int _version = -1;
-  Duration _moveDuration = const Duration(seconds: 1);
+  static const _moveDuration = Duration(milliseconds: 700);
   bool _busy = false;
   int? _previewVersion;
   bool _ready = false;
@@ -762,9 +762,6 @@ class _GameScreenState extends State<GameScreen> {
     setState(() {
       _previewVersion = null;
       _version = data['version'] as int;
-      _moveDuration = Duration(
-        milliseconds: min(data['moveDurationMs'] as int? ?? 150, 150),
-      );
       _replay = null;
       _snapshot = data;
       _elapsed

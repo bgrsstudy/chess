@@ -39,7 +39,7 @@ class MatchBoard extends StatelessWidget {
     required this.onTap,
     required this.slides,
     required this.sequence,
-    this.moveDuration = const Duration(seconds: 1),
+    this.moveDuration = const Duration(milliseconds: 700),
   });
   final ch.Chess game;
   final int boardStyle, pieceStyle;
@@ -239,7 +239,9 @@ class MatchBoard extends StatelessWidget {
                           end: position(entry.key),
                         ),
                         curve: Curves.easeInOut,
-                        duration: moveDuration,
+                        duration: MediaQuery.disableAnimationsOf(context)
+                            ? Duration.zero
+                            : moveDuration,
                         builder: (_, offset, child) =>
                             Transform.translate(offset: offset, child: child),
                         child: RepaintBoundary(

@@ -130,7 +130,7 @@ export function ChessBoard({
   roomId = 'demo-room',
   externalFen = null,
   onPracticeEnd, onFenChange, onPositionChange, onlineHistory, onlineStatus, onSubmit, onOnlineReset,
-  moveDurationMs = 360,
+  moveDurationMs = 700,
   showAutoControls = false,
   difficulty = 'medium',
   playVsAi = false,
