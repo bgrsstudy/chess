@@ -774,88 +774,229 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
     ],
   );
 
+  Widget _enter3D(int index, Widget child) => TweenAnimationBuilder<double>(
+    tween: Tween(begin: 0, end: 1),
+    duration: Duration(milliseconds: 340 + index * 70),
+    curve: Curves.easeOutBack,
+    builder: (context, v, c) => Opacity(
+      opacity: v.clamp(0.0, 1.0),
+      child: Transform(
+        alignment: Alignment.center,
+        transform: Matrix4.identity()
+          ..setEntry(3, 2, 0.0014)
+          ..translateByDouble(0.0, (1 - v) * 22, 0.0, 1.0)
+          ..rotateX((1 - v) * 0.22),
+        child: c,
+      ),
+    ),
+    child: child,
+  );
+
   List<Widget> _home() => [
-    Row(
-      children: [
-        Expanded(
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: titleGold(_name, size: 21, lines: 1),
+    _enter3D(
+      0,
+      Row(
+        children: [
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.28),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: gold.withValues(alpha: 0.35)),
+                ),
+                child: titleGold(_name, size: 19, lines: 1),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          InkWell(
+            onTap: () => _go(3),
+            borderRadius: BorderRadius.circular(16),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: enamel(const Color(0xff6b3a16), radius: 16),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.star_rounded, color: gold, size: 20),
+                  const SizedBox(width: 4),
+                  titleGold('Lv $_stars', size: 14, color: gold),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+    const SizedBox(height: 12),
+    _enter3D(
+      1,
+      InkWell(
+        onTap: () => _go(3),
+        borderRadius: BorderRadius.circular(16),
+        child: _panel(
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: gold.withValues(alpha: 0.16),
+                  border: Border.all(color: gold.withValues(alpha: 0.6)),
+                ),
+                child: const Icon(
+                  Icons.workspace_premium,
+                  size: 28,
+                  color: gold,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    titleGold('CHESS PASS', color: gold, size: 18, lines: 1),
+                    Text(
+                      _dailyClaimed
+                          ? 'Daily reward claimed'
+                          : 'Tap to claim daily gift!',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: Colors.white.withValues(alpha: 0.78),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: _dailyClaimed
+                      ? Colors.white.withValues(alpha: 0.12)
+                      : gold,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  _dailyClaimed ? 'Claimed' : 'Claim',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: _dailyClaimed ? Colors.white : ink,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 2),
+              const Icon(Icons.chevron_right, color: gold),
+            ],
+          ),
+          color: const Color(0xff5a3194),
+        ),
+      ),
+    ),
+    _enter3D(
+      2,
+      InkWell(
+        onTap: _openClassicSelection,
+        borderRadius: BorderRadius.circular(18),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(14),
+          margin: const EdgeInsets.only(bottom: 14),
+          decoration: enamel(const Color(0xffb44b16), radius: 18),
+          child: Column(
+            children: [
+              const SizedBox(height: 2),
+              const _Floating3DHero(
+                child: ArenaCrest(knights: true, height: 152),
+              ),
+              const SizedBox(height: 12),
+              titleGold('Classic Chess', size: 30),
+              const SizedBox(height: 4),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 3,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.25),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Text(
+                  'Live arenas  •  1 to 30 min',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Color(0xffffecd1),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              plaque(
+                'Choose arena',
+                _openClassicSelection,
+                icon: Icons.public,
+                size: 18,
+              ),
+            ],
           ),
         ),
-        TextButton.icon(
-          onPressed: () => _go(3),
-          icon: const Icon(Icons.star_rounded, color: gold),
-          label: Text('Level $_stars'),
-        ),
-      ],
-    ),
-    InkWell(
-      onTap: () => _go(3),
-      child: _panel(
-        Row(
-          children: [
-            const Icon(Icons.workspace_premium, size: 35, color: gold),
-            const SizedBox(width: 10),
-            Expanded(child: titleGold('CHESS PASS', color: gold, size: 19)),
-            titleGold(_dailyClaimed ? 'Claimed' : 'Daily gift', size: 13),
-            const Icon(Icons.chevron_right),
-          ],
-        ),
-        color: const Color(0xff58358a),
       ),
     ),
-    InkWell(
-      onTap: _openClassicSelection,
-      child: _panel(
-        Column(
-          children: [
-            const SizedBox(height: 4),
-            const ArenaCrest(knights: true, height: 150),
-            const SizedBox(height: 14),
-            titleGold('Classic Chess', size: 29),
-            const SizedBox(height: 6),
-            const Text('Live arenas  •  1 to 30 min'),
-            const SizedBox(height: 15),
-            plaque(
-              'Choose arena',
-              _openClassicSelection,
-              icon: Icons.public,
-              size: 18,
-            ),
-          ],
+    _enter3D(
+      3,
+      _pair(
+        plaque('Vs AI', _chooseAi, icon: Icons.memory, color: sky),
+        plaque(
+          'Play Friend',
+          _friendRoom,
+          icon: Icons.people_alt,
+          color: const Color(0xff9b48ad),
         ),
-        color: const Color(0xffa84918),
-      ),
-    ),
-    _pair(
-      plaque('Vs AI', _chooseAi, icon: Icons.memory, color: sky),
-      plaque(
-        'Play Friend',
-        _friendRoom,
-        icon: Icons.people_alt,
-        color: const Color(0xff964ba3),
       ),
     ),
     const SizedBox(height: 12),
-    _pair(
-      plaque('Practice', () => _play('local'), color: ink),
-      plaque('Quick Chess', () => _openClassicSelection(1), color: ink),
+    _enter3D(
+      4,
+      _pair(
+        plaque('Practice', () => _play('local'), color: const Color(0xff4a2417)),
+        plaque(
+          'Quick Chess',
+          () => _openClassicSelection(1),
+          color: const Color(0xff6c3419),
+        ),
+      ),
     ),
     const SizedBox(height: 12),
-    _pair(
-      plaque('My games', _games, color: ink),
-      plaque('Rankings', _leaders, color: ink),
+    _enter3D(
+      5,
+      _pair(
+        plaque('My games', _games, color: const Color(0xff3e2017)),
+        plaque('Rankings', _leaders, color: const Color(0xff522e12)),
+      ),
     ),
     if (widget.canUseAssistant) ...[
       const SizedBox(height: 12),
-      plaque(
-        'Learn from AI',
-        () => Navigator.push(
-          context,
-          MaterialPageRoute(builder: (_) => LearnAiScreen(token: widget.token)),
+      _enter3D(
+        6,
+        plaque(
+          'Learn from AI',
+          () => Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => LearnAiScreen(token: widget.token),
+            ),
+          ),
+          color: sky,
         ),
-        color: sky,
       ),
     ],
   ];
@@ -1424,4 +1565,59 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
       ),
     );
   }
+}
+
+class _Floating3DHero extends StatefulWidget {
+  const _Floating3DHero({required this.child});
+  final Widget child;
+
+  @override
+  State<_Floating3DHero> createState() => _Floating3DHeroState();
+}
+
+class _Floating3DHeroState extends State<_Floating3DHero>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 3600),
+  )..repeat(reverse: true);
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+    animation: _ctrl,
+    builder: (_, child) {
+      final v = Curves.easeInOutSine.transform(_ctrl.value);
+      final angle = (v - 0.5) * 0.08;
+      final dy = (v - 0.5) * -7.0;
+      return Transform(
+        alignment: Alignment.center,
+        transform: Matrix4.identity()
+          ..setEntry(3, 2, 0.0014)
+          ..translateByDouble(0.0, dy, 0.0, 1.0)
+          ..rotateY(angle)
+          ..rotateX(-angle * 0.5),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: [
+              BoxShadow(
+                color: gold.withValues(alpha: 0.16 + v * 0.14),
+                blurRadius: 20,
+                spreadRadius: 1,
+                offset: const Offset(0, 6),
+              ),
+            ],
+          ),
+          child: child,
+        ),
+      );
+    },
+    child: widget.child,
+  );
 }

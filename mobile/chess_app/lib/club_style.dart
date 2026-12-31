@@ -68,24 +68,29 @@ BoxDecoration enamel(Color color, {bool active = false, double radius = 16}) =>
     BoxDecoration(
       borderRadius: BorderRadius.circular(radius),
       gradient: LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
         colors: [
-          Color.lerp(color, Colors.white, .17)!,
+          Color.lerp(color, Colors.white, .24)!,
           color,
-          Color.lerp(color, Colors.black, .27)!,
+          Color.lerp(color, Colors.black, .34)!,
         ],
-        stops: const [0, .36, 1],
+        stops: const [0, .42, 1],
       ),
       border: Border.all(
-        color: active ? const Color(0xffbaf931) : const Color(0x99ffbb64),
-        width: active ? 2.5 : 1,
+        color: active ? const Color(0xffbaf931) : const Color(0xb8ffd07a),
+        width: active ? 2.5 : 1.3,
       ),
-      boxShadow: const [
+      boxShadow: [
         BoxShadow(
-          color: Color(0x80200000),
-          blurRadius: 6,
-          offset: Offset(0, 4),
+          color: Color.lerp(color, Colors.black, .62)!,
+          blurRadius: 0,
+          offset: const Offset(0, 4),
+        ),
+        const BoxShadow(
+          color: Color(0x99180000),
+          blurRadius: 12,
+          offset: Offset(0, 8),
         ),
       ],
     );
