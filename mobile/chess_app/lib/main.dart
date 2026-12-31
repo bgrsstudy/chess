@@ -1788,53 +1788,10 @@ class _GameScreenState extends State<GameScreen> {
                             color: Color(0xFFD4AF37),
                           ),
                         ),
-                        if (_unbeatable)
-                          Card(
-                            color: const Color(0xff231b16),
-                            child: Padding(
-                              padding: const EdgeInsets.all(12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    _lesson == null
-                                        ? 'Stockfish · Full strength'
-                                        : 'Stockfish played ${_lesson!.san}',
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: Color(0xffffd36a),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 4),
-                                  if (_engineError) ...[
-                                    const Text(
-                                      'Stockfish could not finish this move.',
-                                    ),
-                                    TextButton(
-                                      onPressed: _reply,
-                                      child: const Text('Retry Stockfish'),
-                                    ),
-                                  ] else if (_lesson != null) ...[
-                                    Text(_lesson!.explanation),
-                                    if (_lesson!.response != null &&
-                                        !_game.game_over)
-                                      ExpansionTile(
-                                        tilePadding: EdgeInsets.zero,
-                                        title: const Text(
-                                          'Show a strong reply',
-                                        ),
-                                        children: [Text(_lesson!.response!)],
-                                      ),
-                                  ] else if (_game.turn == ch.Color.BLACK &&
-                                      !_game.game_over)
-                                    const Text('Analyzing your move…')
-                                  else if (!_game.game_over)
-                                    const Text(
-                                      'You play White. After each reply, discover what Black’s move changes.',
-                                    ),
-                                ],
-                              ),
-                            ),
+                        if (_unbeatable && _engineError)
+                          TextButton(
+                            onPressed: _reply,
+                            child: const Text('Retry Stockfish'),
                           ),
                         _seat(false),
                         CaptureStrip(
