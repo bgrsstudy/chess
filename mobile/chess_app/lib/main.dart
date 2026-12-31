@@ -20,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'chess_lobby_screen.dart';
 import 'chess_piece_3d.dart';
 import 'auto_update_service.dart';
+import 'war_splash_screen.dart';
 
 void main() {
   runApp(const ChessApp());
@@ -120,7 +121,7 @@ class ChessApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const AuthGate(),
+      home: const WarSplashScreen(next: AuthGate()),
     );
   }
 }
