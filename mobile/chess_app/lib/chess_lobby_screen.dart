@@ -45,8 +45,11 @@ class ChessLobbyScreen extends StatefulWidget {
 
 class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
   late final http.Client _client = widget.client ?? http.Client();
+  Timer? _presenceTimer;
+
   @override
   void dispose() {
+    _presenceTimer?.cancel();
     if (widget.client == null) _client.close();
     super.dispose();
   }
@@ -68,6 +71,11 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
     super.initState();
     _syncFromBackend();
     _loadSettings();
+    _loadClub(silent: true);
+    _presenceTimer = Timer.periodic(
+      const Duration(seconds: 20),
+      (_) => _loadClub(silent: true),
+    );
   }
 
   Future<void> _loadSettings() async {
@@ -459,7 +467,7 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
     if (page != 0) _loadClub();
   }
 
-  Future<void> _loadClub() async {
+  Future<void> _loadClub({bool silent = false}) async {
     final revision = ++_revision;
     try {
       final res = await _client
@@ -487,7 +495,7 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
         }
       });
     } catch (_) {
-      if (mounted && revision == _revision) {
+      if (!silent && mounted && revision == _revision && _club == null) {
         setState(
           () => _clubError =
               'Club unavailable. Check your connection or update the game server.',

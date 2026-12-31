@@ -12,6 +12,15 @@ public static class Club
 {
     private static readonly int[] Prices = [100, 200, 520];
     private static readonly int[] Packs = [10, 25, 50, 100, 200, 520];
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, DateTimeOffset> LastSeen = new();
+    private static readonly TimeSpan PresenceTimeout = TimeSpan.FromSeconds(60);
+
+    internal static void MarkOnline(Guid playerId) => LastSeen[playerId] = DateTimeOffset.UtcNow;
+
+    internal static bool IsOnline(Guid playerId) =>
+        GameHub.IsOnline(playerId) ||
+        (LastSeen.TryGetValue(playerId, out var seen) && DateTimeOffset.UtcNow - seen <= PresenceTimeout);
+
     private static Guid Player(ClaimsPrincipal principal) =>
         Guid.Parse(principal.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
@@ -83,6 +92,7 @@ public static class Club
         club.MapGet("", async (ClaimsPrincipal principal, ChessDbContext db, CancellationToken ct) =>
         {
             var id = Player(principal);
+            MarkOnline(id);
             var user = await db.Users.AsNoTracking().SingleAsync(u => u.Id == id && u.IsActive, ct);
             var rows = db.Set<Journal>().AsNoTracking().Where(j => j.Player == id);
             var owned = await rows.Where(j => j.Key.StartsWith("chest:")).Select(j => j.Detail).ToListAsync(ct);
@@ -97,7 +107,7 @@ public static class Club
                     peer = kv.Key,
                     name = names[kv.Key],
                     status = kv.Value,
-                    online = GameHub.IsOnline(kv.Key)
+                    online = IsOnline(kv.Key)
                 });
             var inbox = await rows.Where(j => j.Key.StartsWith("received:"))
                 .OrderByDescending(j => j.At).Take(20).Select(j => new { j.Detail, j.At, j.Delta }).ToListAsync(ct);
@@ -118,7 +128,11 @@ public static class Club
             });
         });
         club.MapPost("", async (ClaimsPrincipal principal, ChessDbContext db, Arena arena, ClubAction input) =>
-            await arena.Atomic(() => Apply(db, Player(principal), input)));
+        {
+            var id = Player(principal);
+            MarkOnline(id);
+            return await arena.Atomic(() => Apply(db, id, input));
+        });
     }
 
     public static async Task<IResult> Apply(ChessDbContext db, Guid id, ClubAction input)

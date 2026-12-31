@@ -250,6 +250,7 @@ app.MapGet("/api/profile", async (ClaimsPrincipal user, Chess.Infrastructure.Per
 {
     var userId = GetUserId(user);
     if (userId is null) return Results.Unauthorized();
+    Club.MarkOnline(userId.Value);
     var entity = await Microsoft.EntityFrameworkCore.EntityFrameworkQueryableExtensions
         .FirstOrDefaultAsync(db.Users, u => u.Id == userId.Value && u.IsActive, ct);
     if (entity is null) return Results.NotFound();
