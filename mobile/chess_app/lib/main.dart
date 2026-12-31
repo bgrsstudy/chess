@@ -1921,7 +1921,7 @@ class _GameScreenState extends State<GameScreen> {
           if (_online && _snapshot != null)
             PopupMenuButton<String>(
               tooltip: 'Friend options',
-              icon: const Icon(Icons.person_add),
+              icon: const Icon(Icons.person),
               onSelected: _friendAction,
               itemBuilder: (_) => const [
                 PopupMenuItem(value: 'request', child: Text('Add friend')),
