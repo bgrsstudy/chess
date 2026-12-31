@@ -119,11 +119,40 @@ function HomePage() {
   );
 }
 
+function SocialAuthButtons({ onSelect }: { onSelect: (provider: string) => void }) {
+  return (
+    <div className="mt-5 space-y-2.5">
+      <div className="flex items-center gap-3 text-[10px] font-semibold uppercase tracking-widest text-[#707078]">
+        <span className="h-px flex-1 bg-[#2E2E32]" />
+        <span>Or continue with</span>
+        <span className="h-px flex-1 bg-[#2E2E32]" />
+      </div>
+      <button
+        type="button"
+        onClick={() => onSelect('Google')}
+        className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-[#3A3A40] bg-[#1F1F23] py-2.5 text-sm font-medium text-[#F5F5F0] transition hover:border-[#D4AF37]/60"
+      >
+        <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-white text-xs font-black text-[#EA4335]">G</span>
+        Continue with Google
+      </button>
+      <button
+        type="button"
+        onClick={() => onSelect('Facebook')}
+        className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-[#3A3A40] bg-[#1F1F23] py-2.5 text-sm font-medium text-[#F5F5F0] transition hover:border-[#D4AF37]/60"
+      >
+        <span className="inline-flex h-5 w-5 items-center justify-center rounded bg-[#1877F2] text-xs font-black text-white">f</span>
+        Continue with Facebook
+      </button>
+    </div>
+  );
+}
+
 function LoginPage() {
   const { login } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -142,34 +171,52 @@ function LoginPage() {
   }
 
   return (
-    <section className="mx-auto max-w-md rounded-lg border border-[#2A2A2A] bg-[#181818] p-8">
-      <h1 className="text-2xl font-semibold text-[#D4AF37]">Login</h1>
-      <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+    <section className="mx-auto max-w-md rounded-2xl border border-[#D4AF37]/30 bg-[#18181B] p-8 shadow-2xl">
+      <div className="text-center">
+        <p className="text-4xl text-[#D4AF37]" aria-hidden="true">♔</p>
+        <h1 className="mt-2 text-2xl font-bold tracking-wider text-[#D4AF37]">CHESS ACADEMY</h1>
+        <p className="mt-1 text-xs text-[#A8A8A0]">Welcome back! Sign in to continue.</p>
+      </div>
+      <div className="mt-5 grid grid-cols-2 rounded-lg border border-[#2D2D32] bg-[#101012] p-1 text-xs font-semibold">
+        <span className="rounded-md bg-[#D4AF37] py-2 text-center text-[#121212]">Sign In</span>
+        <Link to="/register" className="rounded-md py-2 text-center text-[#C8C8C0] hover:text-[#D4AF37]">Sign Up</Link>
+      </div>
+      <form onSubmit={handleSubmit} className="mt-5 space-y-4">
         <input
           type="email"
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="Email"
-          className="w-full rounded border border-[#2A2A2A] bg-[#121212] px-3 py-2 text-sm focus:border-[#D4AF37] focus:outline-none"
+          placeholder="Email Address"
+          className="w-full rounded-lg border border-[#323236] bg-[#101012] px-3 py-2.5 text-sm focus:border-[#D4AF37] focus:outline-none"
         />
-        <input
-          type="password"
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="Password"
-          className="w-full rounded border border-[#2A2A2A] bg-[#121212] px-3 py-2 text-sm focus:border-[#D4AF37] focus:outline-none"
-        />
-        {error && <p className="text-sm text-red-400">{error}</p>}
+        <div className="relative">
+          <input
+            type={showPassword ? 'text' : 'password'}
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Password"
+            className="w-full rounded-lg border border-[#323236] bg-[#101012] px-3 py-2.5 pr-14 text-sm focus:border-[#D4AF37] focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => setShowPassword((v) => !v)}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[#D4AF37]"
+          >
+            {showPassword ? 'Hide' : 'Show'}
+          </button>
+        </div>
+        {error && <p className="rounded-lg border border-red-500/40 bg-red-950/50 px-3 py-2 text-center text-xs text-red-300">{error}</p>}
         <button
           type="submit"
           disabled={submitting}
-          className="w-full rounded bg-[#D4AF37] py-2 text-sm font-semibold text-[#121212] hover:bg-[#E0BE52] disabled:opacity-50"
+          className="w-full rounded-lg bg-[#D4AF37] py-2.5 text-sm font-semibold text-[#121212] hover:bg-[#E0BE52] disabled:opacity-50"
         >
           {submitting ? 'Signing in...' : 'Sign In'}
         </button>
       </form>
+      <SocialAuthButtons onSelect={(p) => setError(`${p} sign-in requires OAuth setup. Please use Email & Password for now.`)} />
     </section>
   );
 }
@@ -180,6 +227,7 @@ function RegisterPage() {
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -198,44 +246,62 @@ function RegisterPage() {
   }
 
   return (
-    <section className="mx-auto max-w-md rounded-lg border border-[#2A2A2A] bg-[#181818] p-8">
-      <h1 className="text-2xl font-semibold text-[#D4AF37]">Register</h1>
-      <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+    <section className="mx-auto max-w-md rounded-2xl border border-[#D4AF37]/30 bg-[#18181B] p-8 shadow-2xl">
+      <div className="text-center">
+        <p className="text-4xl text-[#D4AF37]" aria-hidden="true">♔</p>
+        <h1 className="mt-2 text-2xl font-bold tracking-wider text-[#D4AF37]">CHESS ACADEMY</h1>
+        <p className="mt-1 text-xs text-[#A8A8A0]">Create your account and start playing.</p>
+      </div>
+      <div className="mt-5 grid grid-cols-2 rounded-lg border border-[#2D2D32] bg-[#101012] p-1 text-xs font-semibold">
+        <Link to="/login" className="rounded-md py-2 text-center text-[#C8C8C0] hover:text-[#D4AF37]">Sign In</Link>
+        <span className="rounded-md bg-[#D4AF37] py-2 text-center text-[#121212]">Sign Up</span>
+      </div>
+      <form onSubmit={handleSubmit} className="mt-5 space-y-4">
         <input
           type="text"
           required
           value={displayName}
           onChange={(e) => setDisplayName(e.target.value)}
           placeholder="Display Name"
-          className="w-full rounded border border-[#2A2A2A] bg-[#121212] px-3 py-2 text-sm focus:border-[#D4AF37] focus:outline-none"
+          className="w-full rounded-lg border border-[#323236] bg-[#101012] px-3 py-2.5 text-sm focus:border-[#D4AF37] focus:outline-none"
         />
         <input
           type="email"
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="Email"
-          className="w-full rounded border border-[#2A2A2A] bg-[#121212] px-3 py-2 text-sm focus:border-[#D4AF37] focus:outline-none"
+          placeholder="Email Address"
+          className="w-full rounded-lg border border-[#323236] bg-[#101012] px-3 py-2.5 text-sm focus:border-[#D4AF37] focus:outline-none"
         />
-        <input
-          type="password"
-          minLength={15}
-          maxLength={256}
-          required
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-          placeholder="Password (15 to 256 characters)"
-          className="w-full rounded border border-[#2A2A2A] bg-[#121212] px-3 py-2 text-sm focus:border-[#D4AF37] focus:outline-none"
-        />
-        {error && <p className="text-sm text-red-400">{error}</p>}
+        <div className="relative">
+          <input
+            type={showPassword ? 'text' : 'password'}
+            minLength={15}
+            maxLength={256}
+            required
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            placeholder="Password (15 to 256 characters)"
+            className="w-full rounded-lg border border-[#323236] bg-[#101012] px-3 py-2.5 pr-14 text-sm focus:border-[#D4AF37] focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => setShowPassword((v) => !v)}
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-[#D4AF37]"
+          >
+            {showPassword ? 'Hide' : 'Show'}
+          </button>
+        </div>
+        {error && <p className="rounded-lg border border-red-500/40 bg-red-950/50 px-3 py-2 text-center text-xs text-red-300">{error}</p>}
         <button
           type="submit"
           disabled={submitting}
-          className="w-full rounded bg-[#D4AF37] py-2 text-sm font-semibold text-[#121212] hover:bg-[#E0BE52] disabled:opacity-50"
+          className="w-full rounded-lg bg-[#D4AF37] py-2.5 text-sm font-semibold text-[#121212] hover:bg-[#E0BE52] disabled:opacity-50"
         >
           {submitting ? 'Creating account...' : 'Create Account'}
         </button>
       </form>
+      <SocialAuthButtons onSelect={(p) => setError(`${p} sign-in requires OAuth setup. Please use Email & Password for now.`)} />
     </section>
   );
 }

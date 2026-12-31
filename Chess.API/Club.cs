@@ -21,6 +21,17 @@ public static class Club
         return parts.Length >= 3 ? parts[2] : null;
     }
 
+    // Automatically expire unapproved sent/pending friend requests after 24 hours.
+    private static readonly TimeSpan FriendRequestExpiry = TimeSpan.FromHours(24);
+
+    private static bool IsActiveLink(Journal row, DateTimeOffset now)
+    {
+        if (row.Detail == "removed") return false;
+        if (row.Detail is "sent" or "pending" && now - row.At >= FriendRequestExpiry)
+            return false;
+        return true;
+    }
+
     // Journal is append-only in PostgreSQL (journal_guard rejects UPDATE/DELETE).
     // Store every friend state change as a new immutable event row and read the latest per peer.
     private static async Task<Dictionary<Guid, string>> LoadLinkStatesAsync(
@@ -28,6 +39,7 @@ public static class Club
         Guid playerId,
         CancellationToken ct = default)
     {
+        var now = DateTimeOffset.UtcNow;
         var rows = await log.AsNoTracking()
             .Where(j => j.Player == playerId && (j.Key.StartsWith("link:") || j.Key.StartsWith("linkevt:")))
             .ToListAsync(ct);
@@ -43,7 +55,7 @@ public static class Club
                 .ThenByDescending(x => x.Row.Key, StringComparer.Ordinal)
                 .First()
                 .Row;
-            if (latest.Detail != "removed")
+            if (IsActiveLink(latest, now))
                 states[group.Key] = latest.Detail;
         }
         return states;
@@ -62,7 +74,7 @@ public static class Club
             .OrderByDescending(j => j.At)
             .ThenByDescending(j => j.Key)
             .FirstOrDefaultAsync(ct);
-        return latest is null || latest.Detail == "removed" ? null : latest.Detail;
+        return latest is null || !IsActiveLink(latest, DateTimeOffset.UtcNow) ? null : latest.Detail;
     }
 
     public static void MapClub(this WebApplication app)
