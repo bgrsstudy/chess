@@ -15,6 +15,56 @@ public static class Club
     private static Guid Player(ClaimsPrincipal principal) =>
         Guid.Parse(principal.FindFirstValue(ClaimTypes.NameIdentifier)!);
 
+    private static string? TryGetPeer(string key)
+    {
+        var parts = key.Split(':');
+        return parts.Length >= 3 ? parts[2] : null;
+    }
+
+    // Journal is append-only in PostgreSQL (journal_guard rejects UPDATE/DELETE).
+    // Store every friend state change as a new immutable event row and read the latest per peer.
+    private static async Task<Dictionary<Guid, string>> LoadLinkStatesAsync(
+        DbSet<Journal> log,
+        Guid playerId,
+        CancellationToken ct = default)
+    {
+        var rows = await log.AsNoTracking()
+            .Where(j => j.Player == playerId && (j.Key.StartsWith("link:") || j.Key.StartsWith("linkevt:")))
+            .ToListAsync(ct);
+
+        var states = new Dictionary<Guid, string>();
+        foreach (var group in rows
+                     .Select(r => (Row: r, PeerRaw: TryGetPeer(r.Key)))
+                     .Where(x => Guid.TryParse(x.PeerRaw, out _))
+                     .GroupBy(x => Guid.Parse(x.PeerRaw!)))
+        {
+            var latest = group
+                .OrderByDescending(x => x.Row.At)
+                .ThenByDescending(x => x.Row.Key, StringComparer.Ordinal)
+                .First()
+                .Row;
+            if (latest.Detail != "removed")
+                states[group.Key] = latest.Detail;
+        }
+        return states;
+    }
+
+    private static async Task<string?> GetLatestLinkStateAsync(
+        DbSet<Journal> log,
+        Guid playerId,
+        Guid peerId,
+        CancellationToken ct = default)
+    {
+        var prefixOld = $"link:{playerId}:{peerId}";
+        var prefixNew = $"linkevt:{playerId}:{peerId}:";
+        var latest = await log.AsNoTracking()
+            .Where(j => j.Player == playerId && (j.Key == prefixOld || j.Key.StartsWith(prefixNew)))
+            .OrderByDescending(j => j.At)
+            .ThenByDescending(j => j.Key)
+            .FirstOrDefaultAsync(ct);
+        return latest is null || latest.Detail == "removed" ? null : latest.Detail;
+    }
+
     public static void MapClub(this WebApplication app)
     {
         var club = app.MapGroup("/api/club").RequireAuthorization();
@@ -24,18 +74,36 @@ public static class Club
             var user = await db.Users.AsNoTracking().SingleAsync(u => u.Id == id && u.IsActive, ct);
             var rows = db.Set<Journal>().AsNoTracking().Where(j => j.Player == id);
             var owned = await rows.Where(j => j.Key.StartsWith("chest:")).Select(j => j.Detail).ToListAsync(ct);
-            var links = await rows.Where(j => j.Key.StartsWith("link:")).ToListAsync(ct);
-            var ids = links.Select(l => Guid.Parse(l.Key.Split(':')[2])).ToArray();
+            var states = await LoadLinkStatesAsync(db.Set<Journal>(), id, ct);
+            var ids = states.Keys.ToArray();
             var names = await db.Users.Where(u => ids.Contains(u.Id) && u.IsActive)
                 .ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct);
-            var contacts = links.Select(l => new { peer = Guid.Parse(l.Key.Split(':')[2]), l.Detail })
-                .Where(l => names.ContainsKey(l.peer))
-                .Select(l => new { l.peer, name = names[l.peer], status = l.Detail, online = GameHub.IsOnline(l.peer) });
+            var contacts = states
+                .Where(kv => names.ContainsKey(kv.Key))
+                .Select(kv => new
+                {
+                    peer = kv.Key,
+                    name = names[kv.Key],
+                    status = kv.Value,
+                    online = GameHub.IsOnline(kv.Key)
+                });
             var inbox = await rows.Where(j => j.Key.StartsWith("received:"))
                 .OrderByDescending(j => j.At).Take(20).Select(j => new { j.Detail, j.At, j.Delta }).ToListAsync(ct);
             var wins = await rows.CountAsync(j => j.Key.StartsWith("clubwin:"), ct);
-            return Results.Ok(new { id, user.Coins, user.Gems, user.Stars, wins, owned, contacts, inbox,
-                prices = Prices, packs = Packs, coinsPerGem = 10 });
+            return Results.Ok(new
+            {
+                id,
+                user.Coins,
+                user.Gems,
+                user.Stars,
+                wins,
+                owned,
+                contacts,
+                inbox,
+                prices = Prices,
+                packs = Packs,
+                coinsPerGem = 10
+            });
         });
         club.MapPost("", async (ClaimsPrincipal principal, ChessDbContext db, Arena arena, ClubAction input) =>
             await arena.Atomic(() => Apply(db, Player(principal), input)));
@@ -47,10 +115,13 @@ public static class Club
         if (me == null) return Results.Forbid();
         var log = db.Set<Journal>();
         var now = DateTimeOffset.UtcNow;
+        var stamp = now.UtcTicks.ToString("D19", System.Globalization.CultureInfo.InvariantCulture);
         var day = now.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture);
         IResult Fail(string error) => Results.BadRequest(new { error });
         void Add(Guid player, string key, string detail, int delta = 0) =>
             log.Add(new Journal { Player = player, Key = key, Detail = detail, At = now, Delta = delta });
+        void AddLinkEvent(Guid player, Guid otherId, string detail) =>
+            Add(player, $"linkevt:{player}:{otherId}:{stamp}:{Guid.NewGuid():N}", detail);
 
         if (input.Action == "chest")
         {
@@ -79,35 +150,52 @@ public static class Club
         if (other == id || other == Guid.Empty) return Fail("Enter another player's code.");
         var peer = await db.Users.SingleOrDefaultAsync(u => u.Id == other && u.IsActive);
         if (peer == null) return Fail("Player unavailable.");
-        var mine = $"link:{id}:{other}";
-        var theirs = $"link:{other}:{id}";
-        var a = await log.FindAsync(mine);
-        var b = await log.FindAsync(theirs);
-        if (input.Action == "request" && a == null && b == null)
+
+        var myState = await GetLatestLinkStateAsync(log, id, other);
+        var theirState = await GetLatestLinkStateAsync(log, other, id);
+
+        if (input.Action == "request")
         {
-            if (await log.CountAsync(j => (j.Player == id || j.Player == other) && j.Key.StartsWith("link:")) >= 200)
+            if (myState != null || theirState != null)
+                return Fail(myState?.StartsWith("friend") == true ? "Already friends." : "Friend request already pending.");
+            var myFriends = await LoadLinkStatesAsync(log, id);
+            var theirFriends = await LoadLinkStatesAsync(log, other);
+            if (myFriends.Count >= 200 || theirFriends.Count >= 200)
                 return Fail("Friend list full.");
-            Add(id, mine, "sent");
-            Add(other, theirs, "pending");
+            AddLinkEvent(id, other, "sent");
+            AddLinkEvent(other, id, "pending");
             return Results.Ok();
         }
-        if (a == null || b == null) return Fail("Refresh your friend list.");
+        if (myState == null || theirState == null)
+        {
+            if (input.Action == "remove") return Results.Ok();
+            return Fail("Refresh your friend list.");
+        }
         if (input.Action == "remove")
         {
-            log.RemoveRange(a, b);
+            AddLinkEvent(id, other, "removed");
+            AddLinkEvent(other, id, "removed");
             return Results.Ok();
         }
-        if (input.Action == "accept" && a.Detail == "pending" && b.Detail == "sent")
+        if (input.Action == "accept" && myState == "pending" && theirState == "sent")
         {
-            a.Detail = b.Detail = "friend";
+            AddLinkEvent(id, other, "friend");
+            AddLinkEvent(other, id, "friend");
             return Results.Ok();
         }
-        if (!a.Detail.StartsWith("friend") || !b.Detail.StartsWith("friend")) return Fail("Check your friend requests.");
-        if (input.Action == "close" && a.Detail == b.Detail) { a.Detail = b.Detail = "friend"; return Results.Ok(); }
-        if (input.Action == "challenge" && a.Detail == "friend")
+        if (!myState.StartsWith("friend") || !theirState.StartsWith("friend"))
+            return Fail("Check your friend requests.");
+        if (input.Action == "close" && myState == theirState)
+        {
+            AddLinkEvent(id, other, "friend");
+            AddLinkEvent(other, id, "friend");
+            return Results.Ok();
+        }
+        if (input.Action == "challenge" && myState == "friend")
         {
             var code = Convert.ToHexString(RandomNumberGenerator.GetBytes(10));
-            a.Detail = b.Detail = "friend:" + code;
+            AddLinkEvent(id, other, "friend:" + code);
+            AddLinkEvent(other, id, "friend:" + code);
             return Results.Ok(new { code });
         }
         if (input.Action == "gift")

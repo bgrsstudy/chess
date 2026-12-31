@@ -1215,9 +1215,31 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
                   ),
                   const SizedBox(height: 8),
                   if (status == 'pending')
-                    plaque('Accept request', () => _send('accept', peer: peer))
+                    _pair(
+                      plaque('Accept', () => _send('accept', peer: peer)),
+                      plaque(
+                        'Delete',
+                        () => _send(
+                          'remove',
+                          peer: peer,
+                          confirm: 'Delete friend request from $name?',
+                        ),
+                        color: maple,
+                      ),
+                    )
                   else if (status == 'sent')
-                    const Text('Request sent')
+                    _pair(
+                      const Center(child: Text('Request sent')),
+                      plaque(
+                        'Cancel',
+                        () => _send(
+                          'remove',
+                          peer: peer,
+                          confirm: 'Cancel friend request to $name?',
+                        ),
+                        color: maple,
+                      ),
+                    )
                   else if (_tab == 1)
                     plaque(
                       'Send gift',

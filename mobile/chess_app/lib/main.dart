@@ -1331,7 +1331,7 @@ class _GameScreenState extends State<GameScreen> {
     });
   }
 
-  Future<void> _addOpponentAsFriend() async {
+  Future<void> _friendAction(String action) async {
     final s = _snapshot;
     if (s == null || widget.token.isEmpty) return;
     final whiteId = s['whitePlayerId']?.toString();
@@ -1346,20 +1346,23 @@ class _GameScreenState extends State<GameScreen> {
               'Authorization': 'Bearer ${widget.token}',
               'Content-Type': 'application/json',
             },
-            body: jsonEncode({'action': 'request', 'peer': peer}),
+            body: jsonEncode({'action': action, 'peer': peer}),
           )
           .timeout(const Duration(seconds: 10));
       if (!mounted) return;
       final body = res.body.isEmpty ? <String, dynamic>{} : jsonDecode(res.body);
+      final okMsg = action == 'remove'
+          ? 'Removed from friends.'
+          : 'Friend request sent!';
       final msg = res.statusCode == 200
-          ? 'Friend request sent!'
+          ? okMsg
           : (body is Map ? body['error']?.toString() : null) ??
-                'Request already sent or player is already your friend.';
+                'Could not update friend status.';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not send friend request.')),
+          const SnackBar(content: Text('Could not update friend status.')),
         );
       }
     }
@@ -1656,10 +1659,14 @@ class _GameScreenState extends State<GameScreen> {
               },
             ),
           if (_online && _snapshot != null)
-            IconButton(
-              tooltip: 'Add friend',
+            PopupMenuButton<String>(
+              tooltip: 'Friend options',
               icon: const Icon(Icons.person_add),
-              onPressed: _addOpponentAsFriend,
+              onSelected: _friendAction,
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'request', child: Text('Add friend')),
+                PopupMenuItem(value: 'remove', child: Text('Unfriend')),
+              ],
             ),
           if (_friendly && _snapshot != null)
             IconButton(
