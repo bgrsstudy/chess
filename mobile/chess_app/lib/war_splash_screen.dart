@@ -23,23 +23,12 @@ class _Spark {
 }
 
 class _Ember {
-  _Ember(this.x, this.y, this.speed, this.drift, this.size, this.phase);
+  _Ember(this.x, this.y, this.speed, this.size, this.phase);
   final double x;
   final double y;
   final double speed;
-  final double drift;
   final double size;
   final double phase;
-}
-
-class _Shard {
-  _Shard(this.dx, this.vx, this.vy, this.size, this.rot, this.light);
-  final double dx;
-  final double vx;
-  final double vy;
-  final double size;
-  final double rot;
-  final bool light;
 }
 
 class _WarSplashScreenState extends State<WarSplashScreen>
@@ -48,7 +37,6 @@ class _WarSplashScreenState extends State<WarSplashScreen>
   late final AudioPlayer _player;
   late final List<_Spark> _sparks;
   late final List<_Ember> _embers;
-  late final List<_Shard> _shards;
 
   bool _clashPlayed = false;
   bool _fanfarePlayed = false;
@@ -57,47 +45,37 @@ class _WarSplashScreenState extends State<WarSplashScreen>
   @override
   void initState() {
     super.initState();
-    final rng = Random(42);
-    _sparks = List.generate(42, (i) {
+    final rng = Random(7);
+    _sparks = List.generate(36, (i) {
       final colors = [
-        const Color(0xFFFFFFFF),
+        Colors.white,
         const Color(0xFFFFF3B0),
         const Color(0xFFFFB82E),
         const Color(0xFFFF6B2B),
       ];
       return _Spark(
         rng.nextDouble() * pi * 2,
-        65 + rng.nextDouble() * 190,
-        1.8 + rng.nextDouble() * 3.0,
+        70 + rng.nextDouble() * 190,
+        1.8 + rng.nextDouble() * 2.8,
         colors[i % colors.length],
-        0.55 + rng.nextDouble() * 0.45,
+        0.5 + rng.nextDouble() * 0.5,
       );
     });
-    _embers = List.generate(36, (_) {
-      return _Ember(
+    _embers = List.generate(
+      28,
+      (_) => _Ember(
         rng.nextDouble(),
         rng.nextDouble(),
-        0.18 + rng.nextDouble() * 0.34,
-        (rng.nextDouble() - 0.5) * 0.14,
-        1.4 + rng.nextDouble() * 2.8,
+        0.16 + rng.nextDouble() * 0.28,
+        1.5 + rng.nextDouble() * 2.5,
         rng.nextDouble() * pi * 2,
-      );
-    });
-    _shards = List.generate(22, (i) {
-      return _Shard(
-        (rng.nextDouble() - 0.5) * 140,
-        (rng.nextDouble() - 0.5) * 210,
-        -(90 + rng.nextDouble() * 150),
-        4 + rng.nextDouble() * 7,
-        rng.nextDouble() * pi,
-        i.isEven,
-      );
-    });
+      ),
+    );
 
     _player = AudioPlayer();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 3200),
+      duration: const Duration(milliseconds: 3000),
     )..addListener(_onTick);
     _controller.addStatusListener((status) {
       if (status == AnimationStatus.completed) _goNext();
@@ -107,7 +85,7 @@ class _WarSplashScreenState extends State<WarSplashScreen>
 
   void _onTick() {
     final t = _controller.value;
-    if (!_clashPlayed && t >= 0.34) {
+    if (!_clashPlayed && t >= 0.36) {
       _clashPlayed = true;
       unawaited(_play('capture.wav', 0.95));
     }
@@ -147,38 +125,47 @@ class _WarSplashScreenState extends State<WarSplashScreen>
     super.dispose();
   }
 
-  Widget _piece(
-    String asset,
-    double size, {
-    double tilt = 0,
-    Color? glow,
-    bool flipX = false,
+  Widget _king3D({
+    required String asset,
+    required double size,
+    required double rotateY,
+    required double tiltZ,
+    required Color aura,
+    required double impact,
+    bool reflection = false,
   }) {
-    Widget img = Image.asset(
-      'assets/pieces/$asset.png',
-      width: size,
-      height: size,
-      fit: BoxFit.contain,
-    );
-    if (flipX) {
-      img = Transform.scale(scaleX: -1, scaleY: 1, child: img);
+    final matrix = Matrix4.identity()
+      ..setEntry(3, 2, 0.0022)
+      ..rotateY(rotateY)
+      ..rotateZ(tiltZ);
+    if (reflection) {
+      matrix.multiply(Matrix4.diagonal3Values(1.0, -0.55, 1.0));
     }
-    return Transform.rotate(
-      angle: tilt,
-      child: Container(
-        decoration: glow == null
-            ? null
-            : BoxDecoration(
-                shape: BoxShape.circle,
-                boxShadow: [
-                  BoxShadow(
-                    color: glow,
-                    blurRadius: size * 0.42,
-                    spreadRadius: 1,
-                  ),
-                ],
-              ),
-        child: img,
+    return Transform(
+      alignment: Alignment.bottomCenter,
+      transform: matrix,
+      child: Opacity(
+        opacity: reflection ? 0.22 : 1.0,
+        child: Container(
+          decoration: reflection
+              ? null
+              : BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                      color: aura.withValues(alpha: 0.35 + impact * 0.4),
+                      blurRadius: size * 0.42,
+                      spreadRadius: 2 + impact * 6,
+                    ),
+                  ],
+                ),
+          child: Image.asset(
+            'assets/pieces/$asset.png',
+            width: size,
+            height: size,
+            fit: BoxFit.contain,
+          ),
+        ),
       ),
     );
   }
@@ -189,233 +176,229 @@ class _WarSplashScreenState extends State<WarSplashScreen>
     return GestureDetector(
       onTap: _goNext,
       child: Scaffold(
-        backgroundColor: const Color(0xFF0E0C0C),
+        backgroundColor: const Color(0xFF0A090B),
         body: AnimatedBuilder(
           animation: _controller,
           builder: (context, _) {
             final t = _controller.value;
-            final march = Curves.easeOutCubic.transform((t / 0.36).clamp(0, 1));
-            final clashT = ((t - 0.33) / 0.45).clamp(0.0, 1.0);
-            final impact = t >= 0.33 && t <= 0.60
-                ? sin(((t - 0.33) / 0.27) * pi)
+            final charge = Curves.easeOutCubic.transform((t / 0.38).clamp(0, 1));
+            final recoil = t >= 0.38 && t <= 0.62
+                ? sin(((t - 0.38) / 0.24) * pi) * 14
                 : 0.0;
-            final shakeX = t >= 0.33 && t <= 0.50
-                ? sin(t * 175) * 7.5 * (1 - ((t - 0.33) / 0.17))
+            final clashT = ((t - 0.35) / 0.42).clamp(0.0, 1.0);
+            final impact = t >= 0.35 && t <= 0.62
+                ? sin(((t - 0.35) / 0.27) * pi)
                 : 0.0;
-            final shakeY = t >= 0.33 && t <= 0.50
-                ? cos(t * 130) * 3.5 * (1 - ((t - 0.33) / 0.17))
+            final shakeX = t >= 0.35 && t <= 0.50
+                ? sin(t * 170) * 6.5 * (1 - ((t - 0.35) / 0.15))
                 : 0.0;
             final titleScale = Curves.easeOutBack.transform(
-              ((t - 0.48) / 0.28).clamp(0, 1),
+              ((t - 0.48) / 0.26).clamp(0, 1),
             );
-            final titleFade = ((t - 0.46) / 0.20).clamp(0.0, 1.0);
-            final knightRear = sin(march * pi * 0.5);
-            final pawnBob = sin(t * 24) * 2.5 * (1 - clashT * 0.6);
+            final titleFade = ((t - 0.45) / 0.20).clamp(0.0, 1.0);
 
             return LayoutBuilder(
               builder: (context, box) {
                 final w = box.maxWidth;
                 final h = box.maxHeight;
                 final cx = w / 2;
-                final horizonY = h * 0.56;
-                final unit = (w / 400).clamp(0.75, 1.35);
+                final floorY = h * 0.58;
+                final kingSize = (w * 0.44).clamp(140.0, 210.0);
+                final offsetX = (1 - charge) * (w * 0.42) + recoil;
+                final breath = sin(t * 10) * 4;
 
                 return Transform.translate(
-                  offset: Offset(shakeX, shakeY),
+                  offset: Offset(shakeX, 0),
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
-                      // Layer 1: Stormy sky, sunbeams, smoke, perspective chessboard
+                      // Layer 1: Dual-tone 3D background blend (White light vs Black shadow) + glossy arena floor
                       CustomPaint(
-                        painter: _BattlefieldPainter(
+                        painter: _DuelStagePainter(
                           t: t,
+                          floorY: floorY,
                           impact: impact,
                           clashT: clashT,
-                          horizonY: horizonY,
                           embers: _embers,
-                          shards: _shards,
                           sparks: _sparks,
                         ),
                       ),
 
-                      // Layer 2: Back-row armies (Rook, Bishop, Queen, King)
+                      // Layer 2: Floor reflections of both kings
                       Positioned(
-                        left: cx - (188 + (1 - march) * 90) * unit,
-                        top: horizonY - 120 * unit,
-                        child: _piece('wr', 66 * unit, tilt: -0.04),
-                      ),
-                      Positioned(
-                        left: cx - (136 + (1 - march) * 70) * unit,
-                        top: horizonY - 126 * unit,
-                        child: _piece('wb', 60 * unit, tilt: -0.02),
-                      ),
-                      Positioned(
-                        left: cx - (102 + (1 - march) * 55) * unit,
-                        top: horizonY - 142 * unit,
-                        child: _piece(
-                          'wq',
-                          72 * unit,
-                          glow: Colors.amber.withValues(alpha: 0.26),
-                        ),
-                      ),
-                      Positioned(
-                        left: cx - (60 + (1 - march) * 40) * unit,
-                        top: horizonY - 156 * unit,
-                        child: _piece(
-                          'wk',
-                          84 * unit,
-                          glow: Colors.white.withValues(alpha: 0.34),
-                        ),
-                      ),
-
-                      Positioned(
-                        right: cx - (188 + (1 - march) * 90) * unit,
-                        top: horizonY - 120 * unit,
-                        child: _piece('br', 66 * unit, tilt: 0.04),
-                      ),
-                      Positioned(
-                        right: cx - (136 + (1 - march) * 70) * unit,
-                        top: horizonY - 126 * unit,
-                        child: _piece('bb', 60 * unit, tilt: 0.02),
-                      ),
-                      Positioned(
-                        right: cx - (102 + (1 - march) * 55) * unit,
-                        top: horizonY - 142 * unit,
-                        child: _piece(
-                          'bq',
-                          72 * unit,
-                          glow: const Color(0xFFFF6B35).withValues(alpha: 0.24),
-                        ),
-                      ),
-                      Positioned(
-                        right: cx - (60 + (1 - march) * 40) * unit,
-                        top: horizonY - 156 * unit,
-                        child: _piece(
-                          'bk',
-                          84 * unit,
-                          glow: const Color(0xFF93C5FD).withValues(alpha: 0.28),
-                        ),
-                      ),
-
-                      // Layer 3: Advancing pawns on both flanks
-                      for (var i = 0; i < 3; i++) ...[
-                        Positioned(
-                          left:
-                              cx -
-                              ((170 - i * 32) + (1 - march) * (95 - i * 12)) *
-                                  unit,
-                          top: horizonY - (36 - i * 14) * unit + pawnBob,
-                          child: _piece(
-                            'wp',
-                            (44 + i * 5) * unit,
-                            tilt: 0.08 + i * 0.02,
-                          ),
-                        ),
-                        Positioned(
-                          right:
-                              cx -
-                              ((170 - i * 32) + (1 - march) * (95 - i * 12)) *
-                                  unit,
-                          top: horizonY - (36 - i * 14) * unit - pawnBob,
-                          child: _piece(
-                            'bp',
-                            (44 + i * 5) * unit,
-                            tilt: -0.08 - i * 0.02,
-                          ),
-                        ),
-                      ],
-
-                      // Layer 4: Hero Knights charging & rearing in the center
-                      Positioned(
-                        left: cx - (96 + (1 - march) * 140) * unit,
-                        top: horizonY - (74 + knightRear * 12) * unit,
-                        child: _piece(
-                          'wn',
-                          98 * unit,
-                          tilt: 0.14 * knightRear,
-                          glow: Colors.white.withValues(alpha: 0.30),
-                          flipX: true,
-                        ),
-                      ),
-                      Positioned(
-                        right: cx - (96 + (1 - march) * 140) * unit,
-                        top: horizonY - (74 + knightRear * 12) * unit,
-                        child: _piece(
-                          'bn',
-                          98 * unit,
-                          tilt: -0.14 * knightRear,
-                          glow: const Color(0xFFFF8C42).withValues(alpha: 0.30),
-                        ),
-                      ),
-
-                      // Layer 5: Crossed lance/sword clash flash & sparks overlay
-                      CustomPaint(
-                        painter: _WeaponClashPainter(
-                          cx: cx,
-                          cy: horizonY - 40 * unit,
-                          march: march,
+                        left: cx - kingSize * 0.88 - offsetX,
+                        top: floorY - kingSize * 0.08,
+                        child: _king3D(
+                          asset: 'wk',
+                          size: kingSize,
+                          rotateY: 0.26 * charge,
+                          tiltZ: 0.10 * charge,
+                          aura: Colors.white,
                           impact: impact,
-                          clashT: clashT,
-                          unit: unit,
-                          sparks: _sparks,
+                          reflection: true,
+                        ),
+                      ),
+                      Positioned(
+                        right: cx - kingSize * 0.88 - offsetX,
+                        top: floorY - kingSize * 0.08,
+                        child: _king3D(
+                          asset: 'bk',
+                          size: kingSize,
+                          rotateY: -0.26 * charge,
+                          tiltZ: -0.10 * charge,
+                          aura: const Color(0xFFFF6B35),
+                          impact: impact,
+                          reflection: true,
                         ),
                       ),
 
-                      // Layer 6: Epic Title & progress bar
+                      // Layer 3: Ground contact shadows
+                      Positioned(
+                        left: cx - kingSize * 0.72 - offsetX,
+                        top: floorY - 12,
+                        child: Container(
+                          width: kingSize * 0.62,
+                          height: 20,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(100),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.65),
+                                blurRadius: 18,
+                                spreadRadius: 4,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      Positioned(
+                        right: cx - kingSize * 0.72 - offsetX,
+                        top: floorY - 12,
+                        child: Container(
+                          width: kingSize * 0.62,
+                          height: 20,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(100),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.75),
+                                blurRadius: 18,
+                                spreadRadius: 4,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+
+                      // Layer 4: 3D White King (left) vs 3D Black King (right)
+                      Positioned(
+                        left: cx - kingSize * 0.88 - offsetX,
+                        top: floorY - kingSize + 8 + breath,
+                        child: _king3D(
+                          asset: 'wk',
+                          size: kingSize,
+                          rotateY: 0.26 * charge,
+                          tiltZ: 0.14 * charge - (recoil * 0.008),
+                          aura: const Color(0xFFFFF3C4),
+                          impact: impact,
+                        ),
+                      ),
+                      Positioned(
+                        right: cx - kingSize * 0.88 - offsetX,
+                        top: floorY - kingSize + 8 - breath,
+                        child: _king3D(
+                          asset: 'bk',
+                          size: kingSize,
+                          rotateY: -0.26 * charge,
+                          tiltZ: -0.14 * charge + (recoil * 0.008),
+                          aura: const Color(0xFFFF6B35),
+                          impact: impact,
+                        ),
+                      ),
+
+                      // Layer 5: Center clash energy burst + VS emblem
+                      Positioned(
+                        left: cx - 28,
+                        top: floorY - kingSize * 0.56 - 28,
+                        child: Transform.scale(
+                          scale: 0.6 + charge * 0.4 + impact * 0.35,
+                          child: Container(
+                            width: 56,
+                            height: 56,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              gradient: const LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [Color(0xFF2B2118), Color(0xFF0E0B09)],
+                              ),
+                              border: Border.all(color: gold, width: 2.2),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: gold.withValues(
+                                    alpha: 0.45 + impact * 0.5,
+                                  ),
+                                  blurRadius: 22 + impact * 18,
+                                  spreadRadius: 1 + impact * 4,
+                                ),
+                              ],
+                            ),
+                            child: const Text(
+                              'VS',
+                              style: TextStyle(
+                                color: gold,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 18,
+                                letterSpacing: 1.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+
+                      // Layer 6: Title & progress bar
                       SafeArea(
                         child: Column(
                           children: [
-                            const SizedBox(height: 36),
+                            const SizedBox(height: 44),
                             Opacity(
                               opacity: titleFade,
                               child: Transform.scale(
-                                scale: 0.78 + titleScale * 0.22,
+                                scale: 0.8 + titleScale * 0.2,
                                 child: Column(
                                   children: [
-                                    Text(
+                                    const Text(
                                       'CHESS ACADEMY',
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         color: gold,
-                                        fontSize: 33 * unit.clamp(0.85, 1.15),
+                                        fontSize: 32,
                                         fontWeight: FontWeight.w900,
-                                        letterSpacing: 3.2,
-                                        shadows: const [
+                                        letterSpacing: 3.4,
+                                        shadows: [
                                           Shadow(
                                             color: Colors.black,
-                                            blurRadius: 12,
+                                            blurRadius: 14,
                                             offset: Offset(0, 3),
                                           ),
                                           Shadow(
-                                            color: Color(0xCCFFB82E),
+                                            color: Color(0xBBFFB82E),
                                             blurRadius: 24,
                                           ),
                                         ],
                                       ),
                                     ),
-                                    const SizedBox(height: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.black.withValues(
-                                          alpha: 0.55,
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      'WHITE KING  VS  BLACK KING',
+                                      style: TextStyle(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.78,
                                         ),
-                                        borderRadius: BorderRadius.circular(20),
-                                        border: Border.all(
-                                          color: gold.withValues(alpha: 0.6),
-                                        ),
-                                      ),
-                                      child: const Text(
-                                        'BLACK  VS  WHITE  ·  WAR',
-                                        style: TextStyle(
-                                          color: Color(0xFFF5F5F0),
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          letterSpacing: 3.0,
-                                        ),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: 3.2,
                                       ),
                                     ),
                                   ],
@@ -425,14 +408,14 @@ class _WarSplashScreenState extends State<WarSplashScreen>
                             const Spacer(),
                             Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 56,
+                                horizontal: 60,
                               ),
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(8),
                                 child: LinearProgressIndicator(
                                   value: t,
                                   minHeight: 4,
-                                  backgroundColor: Colors.white24,
+                                  backgroundColor: Colors.white12,
                                   valueColor:
                                       const AlwaysStoppedAnimation<Color>(gold),
                                 ),
@@ -442,11 +425,11 @@ class _WarSplashScreenState extends State<WarSplashScreen>
                             Text(
                               'Tap to skip',
                               style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.5),
+                                color: Colors.white.withValues(alpha: 0.4),
                                 fontSize: 11,
                               ),
                             ),
-                            const SizedBox(height: 18),
+                            const SizedBox(height: 20),
                           ],
                         ),
                       ),
@@ -462,23 +445,21 @@ class _WarSplashScreenState extends State<WarSplashScreen>
   }
 }
 
-class _BattlefieldPainter extends CustomPainter {
-  _BattlefieldPainter({
+class _DuelStagePainter extends CustomPainter {
+  _DuelStagePainter({
     required this.t,
+    required this.floorY,
     required this.impact,
     required this.clashT,
-    required this.horizonY,
     required this.embers,
-    required this.shards,
     required this.sparks,
   });
 
   final double t;
+  final double floorY;
   final double impact;
   final double clashT;
-  final double horizonY;
   final List<_Ember> embers;
-  final List<_Shard> shards;
   final List<_Spark> sparks;
 
   @override
@@ -487,241 +468,97 @@ class _BattlefieldPainter extends CustomPainter {
     final h = size.height;
     final cx = w / 2;
 
-    // 1. Stormy sky gradient
-    final skyPaint = Paint()
-      ..shader = const LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          Color(0xFF4A4D52),
-          Color(0xFF2B282A),
-          Color(0xFF191514),
-          Color(0xFF0E0C0C),
-        ],
-        stops: [0.0, 0.35, 0.62, 1.0],
-      ).createShader(Rect.fromLTWH(0, 0, w, h));
-    canvas.drawRect(Rect.fromLTWH(0, 0, w, h), skyPaint);
+    // 1. Dual-tone 3D blend: Warm Ivory-Gold (left) vs Deep Crimson-Charcoal (right)
+    canvas.drawRect(
+      Rect.fromLTWH(0, 0, w, h),
+      Paint()
+        ..shader = const LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [
+            Color(0xFF423626),
+            Color(0xFF1F1814),
+            Color(0xFF130F12),
+            Color(0xFF2B1416),
+          ],
+          stops: [0.0, 0.42, 0.58, 1.0],
+        ).createShader(Rect.fromLTWH(0, 0, w, h)),
+    );
 
-    // 2. Drifting storm clouds & dark smoke plumes
-    for (var i = 0; i < 8; i++) {
-      final drift = ((t * (14 + i * 3)) + i * 75) % (w + 220) - 110;
-      final cy = h * (0.08 + (i % 3) * 0.11);
-      final r = 70.0 + (i % 4) * 28;
-      canvas.drawCircle(
-        Offset(drift, cy),
-        r,
-        Paint()
-          ..color = (i < 4 ? const Color(0xFF6B7078) : const Color(0xFF121010))
-              .withValues(alpha: i < 4 ? 0.16 : 0.38)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 40),
-      );
-    }
+    // 2. Center collision aura blend
+    final flashR = (110 + impact * 220);
+    canvas.drawCircle(
+      Offset(cx, floorY - 78),
+      flashR,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            const Color(0xFFFFFFFF).withValues(alpha: 0.35 + impact * 0.5),
+            const Color(0xFFFFD166).withValues(alpha: 0.22 + impact * 0.35),
+            const Color(0xFFFF5A1F).withValues(alpha: 0.08 + impact * 0.16),
+            Colors.transparent,
+          ],
+        ).createShader(Rect.fromCircle(center: Offset(cx, floorY - 78), radius: flashR)),
+    );
 
-    // 3. Dramatic golden sunbeams breaking from upper-left onto battlefield
-    canvas.save();
-    for (var i = 0; i < 3; i++) {
-      final beamOffset = i * 48.0 + sin(t * 2 + i) * 10;
-      final beam = Path()
-        ..moveTo(w * 0.08 + beamOffset, 0)
-        ..lineTo(w * 0.24 + beamOffset, 0)
-        ..lineTo(cx + 90 + beamOffset, horizonY + 80)
-        ..lineTo(cx - 80 + beamOffset, horizonY + 80)
-        ..close();
-      canvas.drawPath(
-        beam,
-        Paint()
-          ..shader = LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              const Color(0xFFFFF3C4).withValues(alpha: 0.16 + impact * 0.14),
-              const Color(0xFFFFD166).withValues(alpha: 0.05 + impact * 0.08),
-              Colors.transparent,
-            ],
-          ).createShader(Rect.fromLTWH(0, 0, w, horizonY + 80)),
-      );
-    }
-    canvas.restore();
-
-    // 4. Perspective marble chessboard battlefield floor
-    const rows = 7;
-    const cols = 10;
-    final floorH = h - horizonY;
+    // 3. Sleek glossy 3D perspective arena pedestal floor
+    const rows = 6;
+    const cols = 8;
+    final floorH = h - floorY;
     for (var r = 0; r < rows; r++) {
-      final p0 = pow(r / rows, 1.55).toDouble();
-      final p1 = pow((r + 1) / rows, 1.55).toDouble();
-      final y0 = horizonY + p0 * floorH;
-      final y1 = horizonY + p1 * floorH;
-      final spread0 = w * (0.42 + p0 * 0.72);
-      final spread1 = w * (0.42 + p1 * 0.72);
-
+      final p0 = pow(r / rows, 1.5).toDouble();
+      final p1 = pow((r + 1) / rows, 1.5).toDouble();
+      final y0 = floorY + p0 * floorH;
+      final y1 = floorY + p1 * floorH;
+      final s0 = w * (0.55 + p0 * 0.72);
+      final s1 = w * (0.55 + p1 * 0.72);
       for (var c = 0; c < cols; c++) {
         final f0 = c / cols - 0.5;
         final f1 = (c + 1) / cols - 0.5;
         final tile = Path()
-          ..moveTo(cx + f0 * spread0, y0)
-          ..lineTo(cx + f1 * spread0, y0)
-          ..lineTo(cx + f1 * spread1, y1)
-          ..lineTo(cx + f0 * spread1, y1)
+          ..moveTo(cx + f0 * s0, y0)
+          ..lineTo(cx + f1 * s0, y0)
+          ..lineTo(cx + f1 * s1, y1)
+          ..lineTo(cx + f0 * s1, y1)
           ..close();
         final light = (r + c).isEven;
-        final baseColor = light
-            ? Color.lerp(const Color(0xFF9C968A), const Color(0xFFD9D3C7), p1)!
-            : Color.lerp(const Color(0xFF1A1A1D), const Color(0xFF2B2C30), p1)!;
-        canvas.drawPath(tile, Paint()..color = baseColor);
         canvas.drawPath(
           tile,
           Paint()
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 0.6
-            ..color = Colors.black.withValues(alpha: 0.32),
+            ..color = light
+                ? const Color(0xFF3A332A).withValues(alpha: 0.72)
+                : const Color(0xFF141214).withValues(alpha: 0.88),
         );
       }
     }
 
-    // 5. Golden shockwave ring on the floor at weapon impact
+    // 4. Golden shockwave ring expanding across the floor on clash
     if (clashT > 0 && clashT < 1) {
-      final rx = 24 + clashT * w * 0.68;
-      final ry = 8 + clashT * 66;
       canvas.drawOval(
-        Rect.fromCenter(center: Offset(cx, horizonY + 18), width: rx, height: ry),
+        Rect.fromCenter(
+          center: Offset(cx, floorY + 6),
+          width: 40 + clashT * w * 0.95,
+          height: 12 + clashT * 84,
+        ),
         Paint()
           ..style = PaintingStyle.stroke
-          ..strokeWidth = (1 - clashT) * 5
-          ..color = const Color(0xFFFFD166).withValues(alpha: (1 - clashT) * 0.75)
+          ..strokeWidth = (1 - clashT) * 5.5
+          ..color = const Color(0xFFFFD166).withValues(alpha: (1 - clashT) * 0.8)
           ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 4),
       );
     }
 
-    // 6. Flying marble debris shards popping off the cracked board
-    if (clashT > 0) {
-      for (final s in shards) {
-        final px = cx + s.dx + s.vx * clashT;
-        final py = horizonY + 24 + s.vy * clashT + 260 * clashT * clashT;
-        final alpha = (1 - clashT).clamp(0.0, 1.0);
-        canvas.save();
-        canvas.translate(px, py);
-        canvas.rotate(s.rot + clashT * 6);
-        canvas.drawRect(
-          Rect.fromCenter(center: Offset.zero, width: s.size, height: s.size * 0.65),
-          Paint()
-            ..color = (s.light
-                    ? const Color(0xFFD5CEC0)
-                    : const Color(0xFF33343A))
-                .withValues(alpha: alpha),
-        );
-        canvas.restore();
-      }
-    }
-
-    // 7. Rising fire embers across the war zone
-    for (final e in embers) {
-      final ey = (e.y - t * e.speed) % 1.0;
-      final py = ey < 0 ? ey + 1.0 : ey;
-      final px = (e.x + sin(t * 7 + e.phase) * 0.025 + e.drift * t) % 1.0;
-      final alpha = sin(py * pi).clamp(0.0, 1.0) * 0.85;
-      canvas.drawCircle(
-        Offset(px * w, py * h),
-        e.size,
-        Paint()
-          ..color = Color.lerp(
-            const Color(0xFFFF5A1F),
-            const Color(0xFFFFD166),
-            e.phase / (pi * 2),
-          )!.withValues(alpha: alpha)
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2),
-      );
-    }
-
-    // 8. Atmospheric vignette along bottom/edges
-    canvas.drawRect(
-      Rect.fromLTWH(0, 0, w, h),
-      Paint()
-        ..shader = RadialGradient(
-          radius: 0.95,
-          colors: [
-            Colors.transparent,
-            Colors.black.withValues(alpha: 0.45),
-          ],
-        ).createShader(Rect.fromLTWH(0, 0, w, h)),
-    );
-  }
-
-  @override
-  bool shouldRepaint(_BattlefieldPainter old) => true;
-}
-
-class _WeaponClashPainter extends CustomPainter {
-  _WeaponClashPainter({
-    required this.cx,
-    required this.cy,
-    required this.march,
-    required this.impact,
-    required this.clashT,
-    required this.unit,
-    required this.sparks,
-  });
-
-  final double cx;
-  final double cy;
-  final double march;
-  final double impact;
-  final double clashT;
-  final double unit;
-  final List<_Spark> sparks;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    // Draw White's lance thrusting right & Black's blade striking left
-    final reach = (1 - march) * 90 * unit;
-    final lancePaint = Paint()
-      ..strokeWidth = 3.2 * unit
-      ..strokeCap = StrokeCap.round
-      ..color = const Color(0xFFF3EFE6);
-    final swordPaint = Paint()
-      ..strokeWidth = 3.4 * unit
-      ..strokeCap = StrokeCap.round
-      ..color = const Color(0xFF9EA4B0);
-
-    canvas.drawLine(
-      Offset(cx - (98 * unit + reach), cy + 28 * unit),
-      Offset(cx - reach * 0.3, cy - 2 * unit),
-      lancePaint,
-    );
-    canvas.drawLine(
-      Offset(cx + (98 * unit + reach), cy - 30 * unit),
-      Offset(cx + reach * 0.3, cy + 2 * unit),
-      swordPaint,
-    );
-
-    // Blazing star flash right at the collision point
-    if (impact > 0.02) {
-      final glowR = (38 + impact * 92) * unit;
-      canvas.drawCircle(
-        Offset(cx, cy),
-        glowR,
-        Paint()
-          ..shader = RadialGradient(
-            colors: [
-              Colors.white.withValues(alpha: 0.95 * impact),
-              const Color(0xFFFFD166).withValues(alpha: 0.65 * impact),
-              const Color(0xFFFF5A1F).withValues(alpha: 0.25 * impact),
-              Colors.transparent,
-            ],
-          ).createShader(Rect.fromCircle(center: Offset(cx, cy), radius: glowR)),
-      );
-    }
-
-    // Radiating clash sparks
+    // 5. Radiating collision sparks
     if (clashT > 0 && clashT < 1) {
+      final cy = floorY - 78;
       for (final s in sparks) {
         final local = (clashT / s.life).clamp(0.0, 1.0);
         if (local >= 1) continue;
-        final dist = s.speed * unit * Curves.easeOut.transform(local);
-        final p1 = Offset(cx + cos(s.angle) * dist, cy + sin(s.angle) * dist);
+        final d = s.speed * Curves.easeOut.transform(local);
+        final p1 = Offset(cx + cos(s.angle) * d, cy + sin(s.angle) * d);
         final p0 = Offset(
-          cx + cos(s.angle) * max(0, dist - 14 * unit),
-          cy + sin(s.angle) * max(0, dist - 14 * unit),
+          cx + cos(s.angle) * max(0, d - 16),
+          cy + sin(s.angle) * max(0, d - 16),
         );
         canvas.drawLine(
           p0,
@@ -733,8 +570,23 @@ class _WeaponClashPainter extends CustomPainter {
         );
       }
     }
+
+    // 6. Floating warm gold embers
+    for (final e in embers) {
+      final ey = (e.y - t * e.speed) % 1.0;
+      final py = ey < 0 ? ey + 1.0 : ey;
+      final px = (e.x + sin(t * 6 + e.phase) * 0.03) % 1.0;
+      final alpha = sin(py * pi).clamp(0.0, 1.0) * 0.72;
+      canvas.drawCircle(
+        Offset(px * w, py * h),
+        e.size,
+        Paint()
+          ..color = const Color(0xFFFFD166).withValues(alpha: alpha)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2),
+      );
+    }
   }
 
   @override
-  bool shouldRepaint(_WeaponClashPainter old) => true;
+  bool shouldRepaint(_DuelStagePainter old) => true;
 }
