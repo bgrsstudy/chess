@@ -51,14 +51,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setStoredUser(freshUser);
         setUser(freshUser);
       })
-      .catch((err) => {
-        // Only log out on explicit 401; keep session alive across temporary network / cold-start errors.
-        const msg = err instanceof Error ? err.message : '';
-        if (msg.includes('401')) {
-          setStoredToken(null);
-          setStoredUser(null);
-          setUser(null);
-        }
+      .catch(() => {
+        // Never auto-logout; keep the saved session until the user explicitly logs out in Settings.
       })
       .finally(() => setLoading(false));
   }, []);

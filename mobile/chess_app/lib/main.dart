@@ -196,9 +196,7 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
           )
           .timeout(const Duration(seconds: 15));
       if (!mounted || _token != token) return;
-      if (response.statusCode == 401 || response.statusCode == 403) {
-        await _onLogout();
-      } else if (response.statusCode == 200) {
+      if (response.statusCode == 200) {
         final fresh = AuthUser.fromJson(
           jsonDecode(utf8.decode(response.bodyBytes)),
         );
@@ -209,6 +207,8 @@ class _AuthGateState extends State<AuthGate> with WidgetsBindingObserver {
           await prefs.setString(_userKey, jsonEncode(fresh.toJson()));
         }
       }
+      // Never auto-logout on 401/403 or temporary server errors; only explicit
+      // user logout in Settings clears the saved session.
     } catch (_) {
       // A network outage should not remove the saved offline profile.
     }

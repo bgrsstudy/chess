@@ -84,16 +84,57 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
     await prefs.setBool(name, value);
   }
 
-  Future<void> _syncFromBackend() async {
+  static const _profileCacheKey = 'cached_profile_v1';
+
+  Future<void> _restoreCachedProfile() async {
     try {
-      final res = await _client
-          .get(
-            Uri.parse('$apiBase/api/profile'),
-            headers: {'Authorization': 'Bearer ${widget.token}'},
-          )
-          .timeout(const Duration(seconds: 30));
-      if (res.statusCode != 200) throw Exception('HTTP ${res.statusCode}');
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_profileCacheKey);
+      if (raw == null || raw.isEmpty) return;
+      final data = jsonDecode(raw) as Map;
+      if (!mounted) return;
+      setState(() {
+        _name = data['displayName']?.toString() ?? widget.displayName;
+        _avatar = data['avatarKey']?.toString();
+        _coins = (data['coins'] as num?)?.toInt() ?? _coins;
+        _stars = (data['stars'] as num?)?.toInt() ?? _stars;
+        _gems = (data['gems'] as num?)?.toInt() ?? _gems;
+        _dailyClaimed = data['dailyClaimed'] == true;
+        _loaded = true;
+      });
+    } catch (_) {
+      // Ignore corrupt cache; fresh sync will overwrite it.
+    }
+  }
+
+  Future<void> _syncFromBackend() async {
+    if (!_loaded) {
+      await _restoreCachedProfile();
+    }
+    try {
+      http.Response? res;
+      for (var attempt = 0; attempt < 3; attempt++) {
+        try {
+          res = await _client
+              .get(
+                Uri.parse('$apiBase/api/profile'),
+                headers: {'Authorization': 'Bearer ${widget.token}'},
+              )
+              .timeout(const Duration(seconds: 20));
+          if (res.statusCode == 200) break;
+        } catch (_) {
+          if (attempt == 2) rethrow;
+        }
+        if (attempt < 2) {
+          await Future<void>.delayed(Duration(milliseconds: 500 * (attempt + 1)));
+        }
+      }
+      if (res == null || res.statusCode != 200) {
+        throw Exception('HTTP ${res?.statusCode ?? 0}');
+      }
       final data = jsonDecode(res.body) as Map;
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_profileCacheKey, res.body);
       if (!mounted) return;
       final previous = _stars;
       final wasLoaded = _loaded;
@@ -142,13 +183,15 @@ class _ChessLobbyScreenState extends State<ChessLobbyScreen> {
       }
     } catch (_) {
       if (!mounted) return;
-      setState(() => _loaded = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: const Text('Profile unavailable'),
-          action: SnackBarAction(label: 'Retry', onPressed: _syncFromBackend),
-        ),
-      );
+      // Keep the last cached profile visible instead of spamming "Profile unavailable".
+      if (!_loaded) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: const Text('Connecting to server… Tap Retry if needed.'),
+            action: SnackBarAction(label: 'Retry', onPressed: _syncFromBackend),
+          ),
+        );
+      }
     }
   }
 
